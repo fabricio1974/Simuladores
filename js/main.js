@@ -1,17 +1,25 @@
+import { matterScaleSim } from './sims/matterScale.js';
+import { electricFieldSim } from './sims/electricField.js';
+import { circuitsSim } from './sims/circuits.js';
+import { magneticForceSim } from './sims/magneticForce.js';
+import { inductionSim } from './sims/induction.js';
+import { photoelectricSim } from './sims/photoelectric.js';
 import { projectileSim } from './sims/projectile.js';
 import { energySim } from './sims/energy.js';
 import { gasesSim } from './sims/gases.js';
 import { opticsSim } from './sims/optics.js';
-import { electricFieldSim } from './sims/electricField.js';
-import { circuitsSim } from './sims/circuits.js';
 
 const SIMS = [
+  matterScaleSim,
+  electricFieldSim,
+  circuitsSim,
+  magneticForceSim,
+  inductionSim,
+  photoelectricSim,
   projectileSim,
   energySim,
   gasesSim,
   opticsSim,
-  electricFieldSim,
-  circuitsSim,
 ];
 
 const simListEl = document.getElementById('sim-list');
@@ -24,17 +32,21 @@ const telemetryEl = document.getElementById('sim-telemetry');
 const canvas = document.getElementById('sim-canvas');
 const ctx = canvas.getContext('2d');
 
-let currentYear = 'all';
+let currentYear = '3';
 let activeSimId = SIMS[0].id;
 let activeInstance = null;
 let rafId = null;
 let lastTime = performance.now();
 
-function renderSidebar() {
-  simListEl.innerHTML = '';
-  const filtered = currentYear === 'all'
+function getFilteredSims() {
+  return currentYear === 'all'
     ? SIMS
     : SIMS.filter((s) => String(s.year) === currentYear);
+}
+
+function renderSidebar() {
+  simListEl.innerHTML = '';
+  const filtered = getFilteredSims();
 
   for (const sim of filtered) {
     const btn = document.createElement('button');
@@ -85,7 +97,12 @@ document.querySelectorAll('.year-tab').forEach((tab) => {
     document.querySelectorAll('.year-tab').forEach((t) => t.classList.remove('active'));
     tab.classList.add('active');
     currentYear = tab.dataset.year;
-    renderSidebar();
+    const filtered = getFilteredSims();
+    if (!filtered.some((s) => s.id === activeSimId) && filtered.length > 0) {
+      selectSim(filtered[0].id);
+    } else {
+      renderSidebar();
+    }
   });
 });
 

@@ -1,13 +1,14 @@
-export function addSlider(container, { label, min, max, step = 1, value, unit = '', onChange }) {
+export function addSlider(container, { label, min, max, step = 1, value, unit = '', format, onChange }) {
   const group = document.createElement('div');
   group.className = 'control-group';
 
+  const fmt = format || ((v) => `${v}${unit}`);
   const lbl = document.createElement('label');
   const titleSpan = document.createElement('span');
   titleSpan.textContent = label;
   const valSpan = document.createElement('span');
   valSpan.className = 'val';
-  valSpan.textContent = `${value}${unit}`;
+  valSpan.textContent = fmt(value);
   lbl.append(titleSpan, valSpan);
 
   const input = document.createElement('input');
@@ -19,13 +20,64 @@ export function addSlider(container, { label, min, max, step = 1, value, unit = 
 
   input.addEventListener('input', () => {
     const v = parseFloat(input.value);
-    valSpan.textContent = `${v}${unit}`;
+    valSpan.textContent = fmt(v);
     onChange(v);
   });
+
+  input.setDisplayValue = (v) => {
+    input.value = v;
+    valSpan.textContent = fmt(v);
+  };
 
   group.append(lbl, input);
   container.appendChild(group);
   return input;
+}
+
+export function addButtonGroup(container, { label, options, value, columns = 2, onChange }) {
+  const group = document.createElement('div');
+  group.className = 'control-group';
+
+  if (label) {
+    const lbl = document.createElement('label');
+    lbl.textContent = label;
+    group.appendChild(lbl);
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'seg-group';
+  wrap.style.gridTemplateColumns = `repeat(${columns}, 1fr)`;
+
+  const buttons = [];
+  for (const opt of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `seg-btn ${opt.value === value ? 'active' : ''}`;
+    btn.textContent = opt.label;
+    btn.dataset.val = opt.value;
+    btn.onclick = () => {
+      buttons.forEach((b) => b.classList.toggle('active', b === btn));
+      onChange(opt.value);
+    };
+    buttons.push(btn);
+    wrap.appendChild(btn);
+  }
+
+  wrap.setActive = (val) => {
+    buttons.forEach((b) => b.classList.toggle('active', b.dataset.val === String(val)));
+  };
+
+  group.appendChild(wrap);
+  container.appendChild(group);
+  return wrap;
+}
+
+export function addInfoBox(container, initialHtml = '') {
+  const box = document.createElement('div');
+  box.className = 'info-box';
+  box.innerHTML = initialHtml;
+  container.appendChild(box);
+  return box;
 }
 
 export function addSelect(container, { label, options, value, onChange }) {
