@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addCheckbox, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
 
 export const opticsSim = {
   id: 'optics',
@@ -8,7 +8,7 @@ export const opticsSim = {
   title: 'Lentes e Espelhos: Raios Notáveis Interativos',
   desc: 'Arraste a ponta do objeto (p e altura o) ou arraste o foco F diretamente no eixo óptico para ver os 3 raios notáveis, prolongamentos virtuais e a Equação de Gauss!',
 
-  init({ canvas, ctx, controlsEl, telemetryEl }) {
+  init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
       type: 'lens-conv', // lens-conv, lens-div, mirror-conc, mirror-conv
       fMag: 105,
@@ -21,7 +21,32 @@ export const opticsSim = {
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
 
-    addSelect(controlsEl, {
+    const focusBtn = document.createElement('button');
+    focusBtn.className = 'btn';
+    focusBtn.textContent = '∞ Objeto no Foco (p = f)';
+    focusBtn.onclick = () => {
+      if (state.type === 'lens-div') {
+        state.type = 'lens-conv';
+        typeSel.value = 'lens-conv';
+      } else if (state.type === 'mirror-conv') {
+        state.type = 'mirror-conc';
+        typeSel.value = 'mirror-conc';
+      }
+      state.pMag = state.fMag;
+      pSlider.setDisplayValue(state.pMag);
+    };
+
+    const retroBtn = document.createElement('button');
+    retroBtn.className = 'btn';
+    retroBtn.textContent = '🚗 Retrovisor (Convexo)';
+    retroBtn.onclick = () => {
+      state.type = 'mirror-conv';
+      typeSel.value = 'mirror-conv';
+    };
+
+    actionsEl.append(focusBtn, retroBtn);
+
+    const typeSel = addSelect(controlsEl, {
       label: 'Elemento Óptico',
       value: state.type,
       options: [
@@ -31,6 +56,28 @@ export const opticsSim = {
         { value: 'mirror-conv', label: 'Espelho Convexo' },
       ],
       onChange: (v) => { state.type = v; },
+    });
+
+    addButtonGroup(controlsEl, {
+      label: 'Casos Clássicos (Posição p)',
+      columns: 2,
+      value: 'between',
+      options: [
+        { value: 'far', label: 'p > 2f (Menor)' },
+        { value: 'at2f', label: 'p = 2f (Igual)' },
+        { value: 'between', label: 'f < p < 2f (Maior)' },
+        { value: 'lupa', label: 'p < f (Lupa/Virt.)' },
+      ],
+      onChange: (k) => {
+        const map = {
+          far: Math.min(350, Math.round(state.fMag * 2.6)),
+          at2f: Math.min(350, Math.round(state.fMag * 2.0)),
+          between: Math.round(state.fMag * 1.45),
+          lupa: Math.max(35, Math.round(state.fMag * 0.62)),
+        };
+        state.pMag = map[k];
+        pSlider.setDisplayValue(state.pMag);
+      },
     });
 
     const fSlider = addSlider(controlsEl, {
@@ -47,8 +94,11 @@ export const opticsSim = {
 
     const hSlider = addSlider(controlsEl, {
       label: 'Altura do objeto (o)',
-      min: 25, max: 135, step: 5, value: state.hObj, unit: ' cm',
-      onChange: (v) => { state.hObj = v; },
+      min: -125, max: 125, step: 5, value: state.hObj, unit: ' cm',
+      onChange: (v) => {
+        state.hObj = Math.abs(v) < 20 ? (v >= 0 ? 20 : -20) : v;
+        if (state.hObj !== v) hSlider.setDisplayValue(state.hObj);
+      },
     });
 
     addCheckbox(controlsEl, {
@@ -70,7 +120,8 @@ export const opticsSim = {
       const objX = cx - state.pMag;
       const objTopY = cy - state.hObj;
 
-      if (Math.hypot(mx - objX, my - objTopY) < 28 || (Math.abs(mx - objX) < 18 && my >= objTopY - 12 && my <= cy + 12)) {
+      const minY = Math.min(cy, objTopY), maxY = Math.max(cy, objTopY);
+      if (Math.hypot(mx - objX, my - objTopY) < 28 || (Math.abs(mx - objX) < 18 && my >= minY - 12 && my <= maxY + 12)) {
         state.dragging = 'object';
         return;
       }
@@ -87,7 +138,9 @@ export const opticsSim = {
 
       if (state.dragging === 'object') {
         state.pMag = Math.round(Math.max(35, Math.min(355, cx - mx)) / 5) * 5;
-        state.hObj = Math.round(Math.max(25, Math.min(135, cy - my)) / 5) * 5;
+        let rawH = Math.round(Math.max(-125, Math.min(125, cy - my)) / 5) * 5;
+        if (Math.abs(rawH) < 20) rawH = rawH >= 0 ? 20 : -20;
+        state.hObj = rawH;
         pSlider.setDisplayValue(state.pMag);
         hSlider.setDisplayValue(state.hObj);
       } else if (state.dragging === 'focus') {
@@ -100,6 +153,7 @@ export const opticsSim = {
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update() {
       const isConverging = state.type === 'lens-conv' || state.type === 'mirror-conc';
@@ -117,13 +171,18 @@ export const opticsSim = {
         nature = `${rv}, ${di}, ${mm}`;
       }
 
-      setTelemetry(telemetryEl, [
+      const isLens = state.type.startsWith('lens');
+      const items = [
         ['f', `${f > 0 ? '+' : ''}${f} cm`],
-        ['p', `${p} cm`],
-        ['p\'', Number.isFinite(pPrime) ? `${pPrime.toFixed(1)} cm` : '∞'],
+        ['p / p\'', `${p} / ${Number.isFinite(pPrime) ? pPrime.toFixed(1) : '∞'} cm`],
         ['A', Number.isFinite(A) ? `${A.toFixed(2)}×` : '∞'],
         ['Imagem', nature],
-      ]);
+      ];
+      if (isLens) {
+        const Vdi = 100 / f; // Vergência em dioptrias (1/f em metros)
+        items.splice(1, 0, ['Vergência V', `${Vdi > 0 ? '+' : ''}${Vdi.toFixed(2)} di`]);
+      }
+      setTelemetry(telemetryEl, items);
     }
 
     function drawOpticalElement() {
@@ -237,7 +296,7 @@ export const opticsSim = {
       ctx.fillStyle = '#34d399';
       ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Objeto', objX, objTopY - 12);
+      ctx.fillText('Objeto', objX, objTopY + (state.hObj >= 0 ? -12 : 18));
 
       // Image & 3 Principal Rays
       const denom = 1 / f - 1 / p;
@@ -344,12 +403,37 @@ export const opticsSim = {
         ctx.textAlign = 'center';
         ctx.fillText('Objeto sobre o Foco (p = f): raios emergem paralelos → Imagem Imprópria (∞)', cx, 36);
       }
+
+      // Live Solved Gauss Equation Card (top-left of canvas!)
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 25, 48, 0.88)';
+      ctx.strokeStyle = '#26335c';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.roundRect(14, 14, 272, 62, 9); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('EQUAÇÃO DE GAUSS (AO VIVO)', 24, 30);
+      ctx.fillStyle = '#e8eefc';
+      ctx.font = '11px JetBrains Mono, monospace';
+      if (pPrime !== null) {
+        const A = -pPrime / p;
+        ctx.fillText(`1/(${f}) = 1/(${p}) + 1/(${pPrime.toFixed(1)})`, 24, 48);
+        ctx.fillStyle = '#34d399';
+        ctx.fillText(`p' = ${pPrime.toFixed(1)} cm  |  A = −p'/p = ${A.toFixed(2)}×`, 24, 65);
+      } else {
+        ctx.fillText(`1/(${f}) = 1/(${p}) + 1/(∞)`, 24, 48);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText("p' = ∞  (Imagem Imprópria)", 24, 65);
+      }
+      ctx.restore();
     }
 
     function destroy() {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };

@@ -3,11 +3,17 @@ import { inclinedPlaneSim } from './sims/inclinedPlane.js';
 import { energySim } from './sims/energy.js';
 import { gravity3dSim } from './sims/gravity3d.js';
 import { hydrostaticsSim } from './sims/hydrostatics.js';
+import { thermalExpansionSim } from './sims/thermalExpansion.js';
+import { calorimetrySim } from './sims/calorimetry.js';
 import { gasesSim } from './sims/gases.js';
+import { heatEngineSim } from './sims/heatEngine.js';
+import { planeMirrorsSim } from './sims/planeMirrors.js';
 import { opticsSim } from './sims/optics.js';
 import { refractionSim } from './sims/refraction.js';
+import { humanEyeSim } from './sims/humanEye.js';
 import { mhsSim } from './sims/mhs.js';
 import { wavesSim } from './sims/waves.js';
+import { acousticsSim } from './sims/acoustics.js';
 import { matterScaleSim } from './sims/matterScale.js';
 import { electrostatics3dSim } from './sims/electrostatics3d.js';
 import { electricFieldSim } from './sims/electricField.js';
@@ -26,11 +32,17 @@ const SIMS = [
   energySim,
   gravity3dSim,
   hydrostaticsSim,
+  thermalExpansionSim,
+  calorimetrySim,
   gasesSim,
+  heatEngineSim,
+  planeMirrorsSim,
   opticsSim,
   refractionSim,
+  humanEyeSim,
   mhsSim,
   wavesSim,
+  acousticsSim,
   matterScaleSim,
   electrostatics3dSim,
   electricFieldSim,
@@ -49,11 +61,17 @@ const SIM_META = {
   'energy':            { icon: '🎢', is3D: false },
   'gravity-3d':        { icon: '🪐', is3D: true },
   'hydrostatics':      { icon: '🌊', is3D: false },
+  'thermal-expansion': { icon: '🌡️', is3D: false },
+  'calorimetry':       { icon: '🧊', is3D: false },
   'gases':             { icon: '🔥', is3D: false },
+  'heat-engine':       { icon: '⚙️', is3D: false },
+  'plane-mirrors':     { icon: '🪞', is3D: false },
   'optics':            { icon: '🔍', is3D: false },
   'refraction':        { icon: '🌈', is3D: false },
+  'human-eye':         { icon: '👁️', is3D: false },
   'mhs':               { icon: '⏱️', is3D: false },
   'waves':             { icon: '〰️', is3D: false },
+  'acoustics':         { icon: '🔊', is3D: false },
   'matter-scale':      { icon: '⚛️', is3D: true },
   'electrostatics-3d': { icon: '⚡', is3D: true },
   'electric-field':    { icon: '🧲', is3D: false },

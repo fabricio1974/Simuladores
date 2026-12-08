@@ -65,12 +65,13 @@ export const gasesSim = {
         { value: 'isothermal', label: 'Isotérmica (T constante)' },
         { value: 'isobaric', label: 'Isobárica (P constante)' },
         { value: 'isochoric', label: 'Isocórica (V constante — travado)' },
+        { value: 'adiabatic', label: 'Adiabática (Q = 0 — isolado)' },
       ],
       onChange: (v) => { state.mode = v; resetThermo(); },
     });
 
     const applyT = (newT) => {
-      if (state.mode === 'isothermal') {
+      if (state.mode === 'isothermal' || state.mode === 'adiabatic') {
         tSlider.setDisplayValue(Math.round(state.T));
         return;
       }
@@ -94,10 +95,19 @@ export const gasesSim = {
       }
       const prevV = state.V;
       const prevP = getP();
+      const prevT = state.T;
       state.V = Math.max(4, Math.min(20, newV));
       if (state.mode === 'isobaric') {
         state.T = Math.max(150, Math.min(600, (prevP * state.V) / (state.n * state.R)));
         state.V = (state.n * state.R * state.T) / prevP;
+        tSlider.setDisplayValue(Math.round(state.T));
+      } else if (state.mode === 'adiabatic') {
+        // Monatomic ideal gas adiabatic law: T * V^(gamma - 1) = const (gamma = 5/3 -> 2/3)
+        const nextT = prevT * Math.pow(prevV / state.V, 2 / 3);
+        state.T = Math.max(150, Math.min(600, nextT));
+        if (nextT !== state.T) {
+          state.V = Math.max(4, Math.min(20, prevV * Math.pow(prevT / state.T, 1.5)));
+        }
         tSlider.setDisplayValue(Math.round(state.T));
       }
       vSlider.setDisplayValue(Number(state.V.toFixed(1)));
@@ -167,6 +177,7 @@ export const gasesSim = {
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update(dt) {
       state.t += dt;
@@ -186,7 +197,7 @@ export const gasesSim = {
 
       const P = getP();
       const deltaU = 1.5 * state.n * 8.314 * (state.T - state.T0);
-      const Q = deltaU + state.workJ;
+      const Q = state.mode === 'adiabatic' ? 0 : deltaU + state.workJ;
 
       setTelemetry(telemetryEl, [
         ['P / V', `${P.toFixed(2)} atm / ${state.V.toFixed(1)} L`],
@@ -236,11 +247,13 @@ export const gasesSim = {
         ctx.fill();
       }
 
-      // Interactive Flame (🔥) & Ice (❄️) Thermal Controls under cylinder
+      // Interactive Flame (🔥) & Ice (❄️) Thermal Controls (locked with seal in Adiabatic/Isothermal)
+      const lockedThermal = state.mode === 'adiabatic' || state.mode === 'isothermal';
       const drawThermalPad = (btn, icon, label, active, col) => {
         ctx.save();
-        ctx.fillStyle = active ? col : 'rgba(18, 25, 48, 0.9)';
-        ctx.strokeStyle = active ? '#ffffff' : col;
+        ctx.globalAlpha = lockedThermal ? 0.35 : 1;
+        ctx.fillStyle = active && !lockedThermal ? col : 'rgba(18, 25, 48, 0.9)';
+        ctx.strokeStyle = active && !lockedThermal ? '#ffffff' : col;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2);
@@ -257,6 +270,12 @@ export const gasesSim = {
       };
       drawThermalPad(flameBtn, '🔥', 'Aquecer', state.thermalAction > 0, '#ef4444');
       drawThermalPad(iceBtn, '❄️', 'Resfriar', state.thermalAction < 0, '#38bdf8');
+      if (lockedThermal) {
+        ctx.fillStyle = state.mode === 'adiabatic' ? '#fbbf24' : '#38bdf8';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(state.mode === 'adiabatic' ? '🧱 ISOLADO (Q = 0)' : '🌡️ T FIXA (Isotérmica)', cyl.x + cyl.w / 2, 424);
+      }
 
       // Right Side: P × V Chart with reference Isotherms & shaded Work area τ!
       const gx = 355, gy = 48, gw = 455, gh = 370;
@@ -284,21 +303,30 @@ export const gasesSim = {
       ctx.moveTo(axX, gy + 38); ctx.lineTo(axX, axY); ctx.lineTo(axX + plotW, axY);
       ctx.stroke();
 
-      // Dashed reference isotherms (200K, 350K, 500K)
+      // Dashed reference isotherms (200K, 350K, 500K) with readable labels
       ctx.save();
       ctx.setLineDash([4, 5]);
       ctx.lineWidth = 1;
       for (const Tref of [200, 350, 500]) {
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
         ctx.beginPath();
+        let started = false;
+        let lastX = 0, lastY = 0;
         for (let v = 3.5; v <= 20; v += 0.5) {
           const p = (state.n * state.R * Tref) / v;
           if (p > maxP) continue;
           const x = mapX(v), y = mapY(p);
-          if (v === 3.5) ctx.moveTo(x, y);
+          if (!started) { ctx.moveTo(x, y); started = true; }
           else ctx.lineTo(x, y);
+          lastX = x; lastY = y;
         }
         ctx.stroke();
+        if (started) {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+          ctx.font = '9px JetBrains Mono, monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(`${Tref}K`, lastX - 2, lastY - 4);
+        }
       }
       ctx.restore();
 
@@ -348,6 +376,7 @@ export const gasesSim = {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };

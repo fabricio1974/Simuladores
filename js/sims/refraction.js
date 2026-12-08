@@ -59,15 +59,19 @@ export const refractionSim = {
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
-      mode: 'snell', // 'snell' | 'prism' | 'fiber'
-      theta1: 42,    // incidence angle deg (0..88)
-      n1: 1.52,      // glass on top by default so students can immediately see TIR too!
-      n2: 1.00,      // air on bottom
-      prismAngle: 0, // rad
+      mode: 'snell', // 'snell' | 'prism' | 'fiber' | 'diopter'
+      theta1: 42,
+      n1: 1.52,
+      n2: 1.00,
+      prismAngle: 0,
       prismBaseN: 1.54,
-      fiberAngle: 22,// entry angle deg (-65..65)
+      fiberAngle: 22,
       fiberCoreN: 1.52,
       fiberCladN: 1.38,
+      // Mode 4: Flat Diopter (Apparent Depth of Fish in Pool!)
+      fish: { x: 460, y: 400 },
+      obsEye: { x: 250, y: 92 },
+      poolN: 1.33,
       dragging: null,
     };
 
@@ -92,12 +96,13 @@ export const refractionSim = {
 
     addButtonGroup(controlsEl, {
       label: 'Experimento Óptico',
-      columns: 3,
+      columns: 2,
       value: state.mode,
       options: [
         { value: 'snell', label: 'Lei de Snell' },
         { value: 'prism', label: 'Prisma 🌈' },
         { value: 'fiber', label: 'Fibra Óptica' },
+        { value: 'diopter', label: 'Dioptro (Peixe 🐟)' },
       ],
       onChange: (v) => { state.mode = v; },
     });
@@ -162,6 +167,11 @@ export const refractionSim = {
       const my = (e.clientY - rect.top) * (canvas.height / rect.height);
       const lp = getLaserPos();
 
+      if (state.mode === 'diopter') {
+        if (Math.hypot(mx - state.fish.x, my - state.fish.y) < 34) state.dragging = 'fish';
+        else if (Math.hypot(mx - state.obsEye.x, my - state.obsEye.y) < 34) state.dragging = 'obsEye';
+        return;
+      }
       if (Math.hypot(mx - lp.x, my - lp.y) < 34) {
         state.dragging = 'laser';
       } else if (state.mode === 'prism' && Math.hypot(mx - cx, my - cy) < 125) {
@@ -193,6 +203,12 @@ export const refractionSim = {
         }
       } else if (state.dragging === 'prism') {
         state.prismAngle = Math.atan2(my - cy, mx - cx) + Math.PI / 2;
+      } else if (state.dragging === 'fish') {
+        state.fish.x = Math.max(120, Math.min(canvas.width - 120, mx));
+        state.fish.y = Math.max(cy + 42, Math.min(canvas.height - 32, my));
+      } else if (state.dragging === 'obsEye') {
+        state.obsEye.x = Math.max(90, Math.min(canvas.width - 90, mx));
+        state.obsEye.y = Math.max(48, Math.min(cy - 45, my));
       }
     };
 
@@ -206,6 +222,7 @@ export const refractionSim = {
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update() {
       if (state.mode === 'snell') {
@@ -215,12 +232,23 @@ export const refractionSim = {
         const deg2 = tir ? null : (Math.asin(sin2) * 180) / Math.PI;
         const thetaL = state.n1 > state.n2 ? (Math.asin(state.n2 / state.n1) * 180) / Math.PI : null;
 
+        const v1 = 3.0 / state.n1;
+        const v2 = 3.0 / state.n2;
         setTelemetry(telemetryEl, [
           ['n₁ / n₂', `${state.n1.toFixed(2)} / ${state.n2.toFixed(2)}`],
-          ['θ₁', `${state.theta1}°`],
-          ['θ₂', tir ? 'REFLEXÃO TOTAL!' : `${deg2.toFixed(1)}°`],
+          ['v₁ / v₂ (×10⁸ m/s)', `${v1.toFixed(2)} / ${v2.toFixed(2)}`],
+          ['θ₁ / θ₂', tir ? `${state.theta1}° / REFLEXÃO TOTAL!` : `${state.theta1}° / ${deg2.toFixed(1)}°`],
           ['Ângulo Limite θ_L', thetaL ? `${thetaL.toFixed(1)}°` : 'Não há (n₁ ≤ n₂)'],
-          ['Fenômeno', tir ? '⚡ Reflexão Total Interna' : 'Refração + Reflexão Parcial'],
+        ]);
+      } else if (state.mode === 'diopter') {
+        const nLiq = Math.max(1.05, state.n1 > 1.05 ? state.n1 : 1.33);
+        const hReal = (state.fish.y - cy) / 50; // meters
+        const hApp = hReal * (1.0 / nLiq);
+        setTelemetry(telemetryEl, [
+          ['Meio Líquido', `n = ${nLiq.toFixed(2)} (v = ${(3.0 / nLiq).toFixed(2)}×10⁸ m/s)`],
+          ['Prof. Real (h)', `${hReal.toFixed(2)} m`],
+          ['Prof. Aparente (h\')', `${hApp.toFixed(2)} m (mais raso!)`],
+          ['Razão h\'/h', `${(1 / nLiq).toFixed(2)} (= n_ar / n_liq)`],
         ]);
       } else if (state.mode === 'prism') {
         setTelemetry(telemetryEl, [
@@ -538,19 +566,101 @@ export const refractionSim = {
       ctx.fillText(`Fibra Óptica (n_núcleo = ${coreN.toFixed(2)} | n_casca = ${cladN.toFixed(2)}) — Arraste o laser de entrada!`, cx, 36);
     }
 
+    function drawDiopterFish(w, h) {
+      const nLiq = Math.max(1.05, state.n1 > 1.05 ? state.n1 : 1.33);
+      const hPx = state.fish.y - cy;
+      const hAppPx = hPx / nLiq;
+      const appY = cy + hAppPx;
+
+      // Water region below cy
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.24)';
+      ctx.fillRect(0, cy, w, h - cy);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.stroke();
+
+      // Trace 2 real refracted rays from real fish -> water surface -> eye, plus dashed extensions to Apparent Fish!
+      const offsets = [-22, +22];
+      for (const off of offsets) {
+        // Approximate refraction interface crossing point xSurf aligned between Apparent Fish and Observer Eye!
+        const tSurf = (cy - appY) / (state.obsEye.y - appY);
+        const xSurf = state.fish.x + (state.obsEye.x - state.fish.x) * tSurf + off * 0.45;
+
+        // Real ray: Real Fish -> Surface -> Observer Eye
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(state.fish.x, state.fish.y);
+        ctx.lineTo(xSurf, cy);
+        ctx.lineTo(state.obsEye.x, state.obsEye.y);
+        ctx.stroke();
+
+        // Virtual straight dashed extension backward from Eye through Surface to Apparent Fish!
+        ctx.save();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(xSurf, cy);
+        ctx.lineTo(state.fish.x, appY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Depth dimension guides h and h'
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(state.fish.x + 56, cy); ctx.lineTo(state.fish.x + 56, state.fish.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`h real = ${(hPx / 50).toFixed(2)} m`, state.fish.x + 64, state.fish.y);
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText(`h' aparente = ${(hAppPx / 50).toFixed(2)} m`, state.fish.x + 64, appY);
+
+      // Apparent Translucent Fish (shallower!) + crisp label
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.font = '32px Inter, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🐟', state.fish.x, appY);
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.fillText('Peixe aparente', state.fish.x, appY - 22);
+      ctx.restore();
+
+      // Real Draggable Fish & Observer Eye
+      ctx.font = '32px Inter, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🐟', state.fish.x, state.fish.y);
+      ctx.font = '28px Inter, sans-serif';
+      ctx.fillText('👁️', state.obsEye.x, state.obsEye.y);
+      ctx.textBaseline = 'alphabetic';
+
+      ctx.fillStyle = '#e8eefc';
+      ctx.font = '600 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Dioptro Plano (n = ${nLiq.toFixed(2)}): h' = h·(n_ar / n_água) — Arraste o peixe 🐟 ou o olho 👁️!`, w / 2, 30);
+    }
+
     function draw() {
       const w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
       drawGrid(ctx, w, h, 40);
       if (state.mode === 'snell') drawSnell(w, h);
       else if (state.mode === 'prism') drawPrism(w, h);
-      else drawFiber(w, h);
+      else if (state.mode === 'fiber') drawFiber(w, h);
+      else drawDiopterFish(w, h);
     }
 
     function destroy() {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };
