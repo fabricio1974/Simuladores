@@ -1,40 +1,63 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Simuladores de Física — Ensino Médio</title>
+  <title>FísicaLab 3D — Simuladores Interativos do Ensino Médio</title>
+  <meta name="description" content="Laboratório virtual com 20 simuladores interativos 2D e 3D de Física para o 1º, 2º e 3º Ano do Ensino Médio." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%23a855f7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23070b17'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='url(%23g)' stroke-width='3' transform='rotate(30 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='url(%23g)' stroke-width='3' transform='rotate(-30 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='url(%23g)' stroke-width='3' transform='rotate(90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2338bdf8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-icon">⚛️</span>
+      <div class="brand-logo" aria-hidden="true">⚛️</div>
       <div>
-        <h1>Simuladores de Física</h1>
-        <p class="subtitle">Ensino Médio • Plano Anual 2027</p>
+        <h1>FísicaLab <span class="brand-pill">3D</span></h1>
+        <p class="subtitle">Simuladores Interativos • Ensino Médio 2027</p>
       </div>
     </div>
+
     <nav class="year-tabs" aria-label="Filtrar por série">
-      <button class="year-tab active" data-year="3">3º Ano • Eletro & Moderna (9)</button>
-      <button class="year-tab" data-year="all">Todos (13)</button>
-      <button class="year-tab" data-year="1">1º Ano • Mecânica (2)</button>
-      <button class="year-tab" data-year="2">2º Ano • Termo & Óptica (2)</button>
+      <button class="year-tab active" data-year="all">Todos (20)</button>
+      <button class="year-tab" data-year="1">1º Ano • Mecânica (5)</button>
+      <button class="year-tab" data-year="2">2º Ano • Termo &amp; Óptica (5)</button>
+      <button class="year-tab" data-year="3">3º Ano • Eletro &amp; Moderna (10)</button>
     </nav>
+
+    <div class="topbar-tools">
+      <button class="tool-btn" id="btn-theme" type="button" title="Alternar Tema Laboratório / Projetor">
+        <span class="tool-icon">☀️</span>
+        <span class="tool-label">Projetor</span>
+      </button>
+      <button class="tool-btn" id="btn-present" type="button" title="Modo Apresentação (oculta barra lateral)">
+        <span class="tool-icon">⛶</span>
+        <span class="tool-label">Apresentação</span>
+      </button>
+    </div>
   </header>
 
   <main class="layout">
-    <aside class="sidebar" id="sim-list" aria-label="Lista de simuladores">
-      <!-- Populated by main.js -->
+    <aside class="sidebar" aria-label="Catálogo de simuladores">
+      <div class="sidebar-search">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input id="sim-search" type="search" placeholder="Buscar tema, capítulo ou lei..." autocomplete="off" />
+      </div>
+      <div class="sim-list" id="sim-list">
+        <!-- Populated by main.js -->
+      </div>
     </aside>
 
-    <section class="workspace">
+    <section class="workspace" id="workspace" data-year-accent="3">
       <div class="sim-header">
-        <div>
-          <span class="badge" id="sim-badge">1º Ano</span>
+        <div class="sim-title-block">
+          <div class="badge-row">
+            <span class="badge" id="sim-badge">3º Ano</span>
+            <span class="tag-3d hidden" id="sim-tag-3d">3D INTERATIVO</span>
+          </div>
           <h2 id="sim-title">Carregando...</h2>
           <p id="sim-desc"></p>
         </div>
@@ -42,12 +65,31 @@
       </div>
 
       <div class="sim-body">
-        <div class="canvas-wrap">
+        <div class="canvas-wrap" id="canvas-wrap">
+          <div class="canvas-bar">
+            <div class="canvas-hint">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="canvas-hint-text">🖱️ Arraste e clique diretamente no laboratório</span>
+            </div>
+            <div class="canvas-bar-actions">
+              <button class="mini-btn" id="btn-share" type="button" title="Copiar link direto deste simulador para alunos">🔗 Link</button>
+              <button class="mini-btn" id="btn-snapshot" type="button" title="Baixar captura PNG para provas ou slides">📸 PNG</button>
+              <button class="mini-btn" id="btn-fullscreen" type="button" title="Tela Cheia Real">⛶ Tela Cheia</button>
+            </div>
+          </div>
           <canvas id="sim-canvas" width="840" height="500"></canvas>
           <div class="telemetry" id="sim-telemetry"></div>
         </div>
         <div class="controls-panel" id="sim-controls"></div>
       </div>
+
+      <footer class="shortcut-footer" aria-label="Atalhos de teclado">
+        <span><kbd>Espaço</kbd> Pausar / Continuar</span>
+        <span><kbd>F</kbd> Modo Apresentação</span>
+        <span><kbd>/</kbd> Buscar simulador</span>
+        <span><kbd>Alt</kbd> + <kbd>←</kbd><kbd>→</kbd> Trocar simulador</span>
+        <span><kbd>Esc</kbd> Sair</span>
+      </footer>
     </section>
   </main>
 

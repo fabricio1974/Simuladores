@@ -18,15 +18,23 @@ export function addSlider(container, { label, min, max, step = 1, value, unit = 
   input.step = step;
   input.value = value;
 
+  const syncPct = (v) => {
+    const pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+    input.style.setProperty('--pct', `${Math.max(0, Math.min(100, pct))}%`);
+  };
+  syncPct(value);
+
   input.addEventListener('input', () => {
     const v = parseFloat(input.value);
     valSpan.textContent = fmt(v);
+    syncPct(v);
     onChange(v);
   });
 
   input.setDisplayValue = (v) => {
     input.value = v;
     valSpan.textContent = fmt(v);
+    syncPct(v);
   };
 
   group.append(lbl, input);

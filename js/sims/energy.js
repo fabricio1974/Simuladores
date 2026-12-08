@@ -1,32 +1,79 @@
-import { addSlider, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { drawSphere3D } from '../engine3d.js';
+
+const TRACKS = {
+  parabola: {
+    y: (x) => 0.085 * x * x,
+    dy: (x) => 0.17 * x,
+    minX: -10.5, maxX: 10.5,
+  },
+  coaster: {
+    // Double valley with central hill at x = 0 (height ~4.2m)!
+    y: (x) => 0.0022 * Math.pow(x, 4) - 0.145 * x * x + 4.0,
+    dy: (x) => 0.0088 * Math.pow(x, 3) - 0.29 * x,
+    minX: -10.2, maxX: 10.2,
+  },
+  ramp: {
+    // Smooth ramp descending to flat floor + uphill brake on right
+    y: (x) => (x < -1 ? 0.12 * (x + 1) * (x + 1) : x > 5 ? 0.22 * (x - 5) * (x - 5) : 0),
+    dy: (x) => (x < -1 ? 0.24 * (x + 1) : x > 5 ? 0.44 * (x - 5) : 0),
+    minX: -10.0, maxX: 10.2,
+  },
+};
 
 export const energySim = {
   id: 'energy',
   year: 1,
   yearLabel: '1º Ano • Mecânica',
-  cap: 'Cap. 15 — Energia e Conservação',
-  title: 'Conservação da Energia Mecânica',
-  desc: 'Observe a transformação entre Energia Potencial Gravitacional (Ep) e Energia Cinética (Ec) em uma pista parabólica, com ou sem atrito.',
+  cap: 'Cap. 15 — Conservação da Energia Mecânica',
+  title: 'Energia Mecânica: Pista Interativa e Atrito',
+  desc: 'Arraste a esfera para qualquer ponto da pista (Parábola, Montanha-Russa ou Rampa) e observe a conservação exata de Emec = Ep + Ec ou a dissipação por atrito!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
+      trackKey: 'coaster',
       mass: 2,
       g: 9.8,
-      h0: 8, // meters
+      h0: 7.5,
       mu: 0.0,
       playing: true,
-      x: -8, // horizontal coordinate in meters [-10, 10]
-      vx: 0,
+      dragging: false,
+      x: -8.8,
+      vTang: 0,
+      eTotalRef: 0,
       eDiss: 0,
     };
 
-    // Track shape: y(x) = 0.08 * x^2 (so at x = +-10, y = 8m)
-    const yOfX = (x) => 0.08 * x * x;
-    const slopeOfX = (x) => 0.16 * x; // dy/dx
+    const cx = canvas.width * 0.41;
+    const groundY = canvas.height - 62;
+    const scaleX = 27;
+    const scaleY = 33;
 
-    const resetBall = () => {
-      state.x = -Math.sqrt(state.h0 / 0.08);
-      state.vx = 0;
+    const getTrack = () => TRACKS[state.trackKey];
+
+    const placeAtX = (xVal) => {
+      const tr = getTrack();
+      state.x = Math.max(tr.minX, Math.min(tr.maxX, xVal));
+      state.vTang = 0;
+      state.h0 = tr.y(state.x);
+      state.eTotalRef = state.mass * state.g * state.h0;
+      state.eDiss = 0;
+      h0Slider.setDisplayValue(Math.min(10, Math.max(1, Number(state.h0.toFixed(1)))));
+    };
+
+    const resetFromH0 = () => {
+      const tr = getTrack();
+      // Find leftmost x matching desired h0
+      let bestX = tr.minX;
+      let bestDiff = Infinity;
+      for (let x = tr.minX; x <= -0.5; x += 0.05) {
+        const d = Math.abs(tr.y(x) - state.h0);
+        if (d < bestDiff) { bestDiff = d; bestX = x; }
+      }
+      state.x = bestX;
+      state.vTang = 0;
+      state.h0 = tr.y(state.x);
+      state.eTotalRef = state.mass * state.g * state.h0;
       state.eDiss = 0;
       state.playing = true;
       pauseBtn.textContent = 'Pausar';
@@ -34,8 +81,8 @@ export const energySim = {
 
     const resetBtn = document.createElement('button');
     resetBtn.className = 'btn primary';
-    resetBtn.textContent = 'Soltar';
-    resetBtn.onclick = resetBall;
+    resetBtn.textContent = '↻ Soltar Novamente';
+    resetBtn.onclick = resetFromH0;
 
     const pauseBtn = document.createElement('button');
     pauseBtn.className = 'btn';
@@ -46,64 +93,135 @@ export const energySim = {
     };
     actionsEl.append(resetBtn, pauseBtn);
 
-    addSlider(controlsEl, {
+    addButtonGroup(controlsEl, {
+      label: 'Formato da Pista',
+      columns: 3,
+      value: state.trackKey,
+      options: [
+        { value: 'parabola', label: 'Parábola' },
+        { value: 'coaster', label: 'Montanha' },
+        { value: 'ramp', label: 'Rampa' },
+      ],
+      onChange: (k) => { state.trackKey = k; resetFromH0(); },
+    });
+
+    const h0Slider = addSlider(controlsEl, {
       label: 'Altura inicial (h₀)',
-      min: 2, max: 10, step: 0.5, value: state.h0, unit: ' m',
-      onChange: (v) => { state.h0 = v; resetBall(); }
+      min: 1.5, max: 10, step: 0.5, value: state.h0, unit: ' m',
+      onChange: (v) => { state.h0 = v; resetFromH0(); },
     });
     addSlider(controlsEl, {
       label: 'Massa (m)',
       min: 1, max: 10, step: 0.5, value: state.mass, unit: ' kg',
-      onChange: (v) => { state.mass = v; resetBall(); }
+      onChange: (v) => { state.mass = v; resetFromH0(); },
     });
     addSlider(controlsEl, {
       label: 'Atrito (μ)',
       min: 0, max: 0.25, step: 0.01, value: state.mu, unit: '',
-      onChange: (v) => { state.mu = v; }
+      onChange: (v) => { state.mu = v; },
     });
     addSlider(controlsEl, {
       label: 'Gravidade (g)',
       min: 1.6, max: 20, step: 0.2, value: state.g, unit: ' m/s²',
-      onChange: (v) => { state.g = v; resetBall(); }
+      onChange: (v) => { state.g = v; resetFromH0(); },
     });
     addFormulaBox(controlsEl, [
-      'Ep = m·g·h',
-      'Ec = ½·m·v²',
-      'Emec = Ep + Ec'
+      'Ep = m·g·h   |   Ec = ½·m·v²',
+      'Emec = Ep + Ec = E_total − Ediss',
+      'Arraste a esfera diretamente sobre a pista!'
     ]);
 
-    resetBall();
+    const getBallScreenPos = () => {
+      const tr = getTrack();
+      const bx = cx + state.x * scaleX;
+      const by = groundY - tr.y(state.x) * scaleY;
+      // Normal vector perpendicular to track surface
+      const dyPx = -tr.dy(state.x) * (scaleY / scaleX);
+      const len = Math.hypot(1, dyPx) || 1;
+      const nx = dyPx / len;
+      const ny = -1 / len;
+      return { x: bx + nx * 12, y: by + ny * 12 };
+    };
+
+    const onDown = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+      const bp = getBallScreenPos();
+      if (Math.hypot(mx - bp.x, my - bp.y) < 32 || mx < canvas.width - 210) {
+        state.dragging = true;
+        placeAtX((mx - cx) / scaleX);
+      }
+    };
+    const onMove = (e) => {
+      if (!state.dragging) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      placeAtX((mx - cx) / scaleX);
+    };
+    const onUp = () => {
+      if (state.dragging) {
+        state.dragging = false;
+        state.playing = true;
+        pauseBtn.textContent = 'Pausar';
+      }
+    };
+
+    canvas.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+
+    resetFromH0();
 
     function update(dt) {
-      if (state.playing) {
-        const subSteps = 6;
-        const hDt = dt / subSteps;
-        for (let i = 0; i < subSteps; i++) {
-          const dy = slopeOfX(state.x);
-          const theta = Math.atan(dy);
-          const sinT = Math.sin(theta);
-          const cosT = Math.cos(theta);
+      const tr = getTrack();
 
-          // Tangential acceleration along track
-          const vTang = state.vx / cosT;
-          let aTang = -state.g * sinT;
-          if (state.mu > 0 && Math.abs(vTang) > 0.005) {
-            aTang -= Math.sign(vTang) * state.mu * state.g * cosT;
+      if (state.playing && !state.dragging) {
+        const sub = 10;
+        const hDt = dt / sub;
+        for (let i = 0; i < sub; i++) {
+          // RK2 Midpoint integrator along curved track
+          const evalAcc = (xPos, vT) => {
+            const theta = Math.atan(tr.dy(xPos));
+            const sinT = Math.sin(theta);
+            const cosT = Math.cos(theta);
+            let aT = -state.g * sinT;
+            if (state.mu > 0) {
+              if (Math.abs(vT) > 0.015) {
+                aT -= Math.sign(vT) * state.mu * state.g * cosT;
+              } else if (Math.abs(sinT) <= state.mu * cosT) {
+                return { aT: 0, dx: 0, staticStop: true, cosT };
+              }
+            }
+            return { aT, dx: vT * cosT, staticStop: false, cosT };
+          };
+
+          const k1 = evalAcc(state.x, state.vTang);
+          if (k1.staticStop) {
+            state.vTang = 0;
+            break;
           }
-          const vTangNew = vTang + aTang * hDt;
-          const ds = vTangNew * hDt;
-          state.x += ds * cosT;
-          state.vx = vTangNew * cosT;
+          const xMid = state.x + k1.dx * hDt * 0.5;
+          const vMid = state.vTang + k1.aT * hDt * 0.5;
+          const k2 = evalAcc(xMid, vMid);
 
-          if (state.mu > 0) {
-            state.eDiss += state.mu * state.mass * state.g * cosT * Math.abs(ds);
+          const ds = vMid * hDt;
+          state.x = Math.max(tr.minX, Math.min(tr.maxX, state.x + k2.dx * hDt));
+          state.vTang += k2.aT * hDt;
+
+          if (state.mu === 0) {
+            // Exact energy projection to prevent any floating-point drift when conservative
+            const epNow = state.mass * state.g * tr.y(state.x);
+            const ecExact = Math.max(0, state.eTotalRef - epNow);
+            state.vTang = Math.sign(state.vTang || -tr.dy(state.x)) * Math.sqrt((2 * ecExact) / state.mass);
+          } else {
+            state.eDiss = Math.min(state.eTotalRef, state.eDiss + state.mu * state.mass * state.g * k2.cosT * Math.abs(ds));
           }
         }
       }
 
-      const h = yOfX(state.x);
-      const dy = slopeOfX(state.x);
-      const v = Math.abs(state.vx / Math.cos(Math.atan(dy)));
+      const h = tr.y(state.x);
+      const v = Math.abs(state.vTang);
       const ep = state.mass * state.g * h;
       const ec = 0.5 * state.mass * v * v;
       const emec = ep + ec;
@@ -114,77 +232,99 @@ export const energySim = {
         ['Ep', `${ep.toFixed(1)} J`],
         ['Ec', `${ec.toFixed(1)} J`],
         ['Emec', `${emec.toFixed(1)} J`],
+        ['Ediss', `${state.eDiss.toFixed(1)} J`],
       ]);
     }
 
     function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawGrid(ctx, canvas.width, canvas.height, 40);
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      drawGrid(ctx, w, h, 40);
+      const tr = getTrack();
 
-      const cx = canvas.width * 0.45;
-      const groundY = canvas.height - 60;
-      const scaleX = 28;
-      const scaleY = 32;
-
-      // Draw parabolic track
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 6;
+      // Reference dashed line for initial height h0
+      const yRef = groundY - state.h0 * scaleY;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.38)';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      for (let x = -11.5; x <= 11.5; x += 0.2) {
+      ctx.moveTo(20, yRef);
+      ctx.lineTo(w - 220, yRef);
+      ctx.stroke();
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`h₀ = ${state.h0.toFixed(1)} m (limite Emec)`, 26, yRef - 6);
+      ctx.restore();
+
+      // Ground baseline
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(20, groundY);
+      ctx.lineTo(w - 220, groundY);
+      ctx.stroke();
+
+      // Curved Track
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let x = tr.minX; x <= tr.maxX; x += 0.15) {
         const px = cx + x * scaleX;
-        const py = groundY - yOfX(x) * scaleY;
-        if (x === -11.5) ctx.moveTo(px, py);
+        const py = groundY - tr.y(x) * scaleY;
+        if (x === tr.minX) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
 
-      // Ball
-      const bx = cx + state.x * scaleX;
-      const by = groundY - yOfX(state.x) * scaleY;
-      ctx.fillStyle = '#38bdf8';
-      ctx.beginPath();
-      ctx.arc(bx, by - 10, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      // Ball offset cleanly along track normal!
+      const bp = getBallScreenPos();
+      drawSphere3D(ctx, bp.x, bp.y, 12, '#e0f2fe', '#38bdf8', '#0369a1', '');
 
       // Energy Bar Chart on the right
-      const h = yOfX(state.x);
-      const dy = slopeOfX(state.x);
-      const v = Math.abs(state.vx / Math.cos(Math.atan(dy)));
-      const ep = state.mass * state.g * h;
-      const ec = 0.5 * state.mass * v * v;
-      const eTotal = state.mass * state.g * state.h0;
+      const ep = state.mass * state.g * tr.y(state.x);
+      const ec = 0.5 * state.mass * state.vTang * state.vTang;
+      const eMax = Math.max(1, state.eTotalRef);
 
-      const chartX = canvas.width - 190;
-      const chartY = 60;
-      const chartH = 260;
-      ctx.fillStyle = 'rgba(18, 25, 48, 0.85)';
+      const chartX = w - 195, chartY = 65, chartH = 270;
+      ctx.fillStyle = 'rgba(18, 25, 48, 0.9)';
       ctx.strokeStyle = '#26335c';
-      ctx.lineWidth = 1;
-      ctx.fillRect(chartX - 15, chartY - 30, 180, chartH + 65);
-      ctx.strokeRect(chartX - 15, chartY - 30, 180, chartH + 65);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(chartX - 16, chartY - 34, 192, chartH + 74, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#e8eefc';
+      ctx.font = '600 12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Energias (J)', chartX + 80, chartY - 14);
 
       const bars = [
         { label: 'Ep', val: ep, color: '#818cf8' },
         { label: 'Ec', val: ec, color: '#34d399' },
         { label: 'Emec', val: ep + ec, color: '#38bdf8' },
-        { label: 'Ediss', val: Math.min(eTotal, state.eDiss), color: '#f87171' },
+        { label: 'Ediss', val: state.eDiss, color: '#f87171' },
       ];
-
       bars.forEach((b, i) => {
-        const bxPos = chartX + i * 40;
-        const bh = Math.min(chartH, (b.val / Math.max(1, eTotal)) * chartH);
+        const bx = chartX + i * 42;
+        const bh = Math.min(chartH, (b.val / eMax) * chartH);
         ctx.fillStyle = b.color;
-        ctx.fillRect(bxPos, chartY + chartH - bh, 24, bh);
+        ctx.fillRect(bx, chartY + chartH - bh, 26, bh);
         ctx.fillStyle = '#e8eefc';
-        ctx.font = '12px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(b.label, bxPos + 12, chartY + chartH + 18);
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.fillText(b.label, bx + 13, chartY + chartH + 18);
       });
     }
 
-    return { update, draw, destroy() {} };
-  }
+    function destroy() {
+      canvas.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    }
+
+    return { update, draw, destroy };
+  },
 };
