@@ -1,5 +1,5 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
-import { createCamera3D } from '../engine3d.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
+import { createCamera3D, depthAlpha, drawPolygon3D } from '../engine3d.js';
 
 export const relativity3dSim = {
   id: 'relativity-3d',
@@ -16,6 +16,7 @@ export const relativity3dSim = {
       tEarth: 0,
       tShip: 0,
       draggingGraph: false,
+      showPythagoras: true,
       L0: 100, // proper ship length in meters
     };
 
@@ -74,6 +75,12 @@ export const relativity3dSim = {
         betaSlider.setDisplayValue(state.beta);
         resetClocks();
       },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Triângulo de Pitágoras anotado',
+      checked: state.showPythagoras,
+      onChange: (v) => { state.showPythagoras = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -142,6 +149,20 @@ export const relativity3dSim = {
       [1, 5], [2, 6], [3, 7], [4, 8],
       [1, 9], [5, 9], [2, 10], [6, 10], [1, 11], [5, 11],
     ];
+    const shipFaces = [
+      { idx: [0, 1, 2], fill: 'rgba(56, 189, 248, 0.20)' },
+      { idx: [0, 2, 3], fill: 'rgba(56, 189, 248, 0.16)' },
+      { idx: [0, 3, 4], fill: 'rgba(30, 64, 175, 0.22)' },
+      { idx: [0, 4, 1], fill: 'rgba(56, 189, 248, 0.16)' },
+      { idx: [1, 2, 6, 5], fill: 'rgba(56, 189, 248, 0.14)' },
+      { idx: [2, 3, 7, 6], fill: 'rgba(30, 64, 175, 0.18)' },
+      { idx: [3, 4, 8, 7], fill: 'rgba(15, 23, 42, 0.28)' },
+      { idx: [4, 1, 5, 8], fill: 'rgba(30, 64, 175, 0.18)' },
+      { idx: [5, 6, 7, 8], fill: 'rgba(14, 165, 233, 0.22)' },
+      { idx: [1, 5, 9], fill: 'rgba(129, 140, 248, 0.24)' },
+      { idx: [2, 6, 10], fill: 'rgba(129, 140, 248, 0.22)' },
+      { idx: [1, 5, 11], fill: 'rgba(129, 140, 248, 0.22)' },
+    ];
 
     function update(dt) {
       cam.update(dt, state.playing);
@@ -200,17 +221,31 @@ export const relativity3dSim = {
 
       // Lorentz-contracted 3D Spaceship (X scaled by 1/gamma!)
       ctx.save();
+      const proj = shipVerts.map(([x, y, z]) => cam.project(x / gamma, y, z, cx, cy, 1));
+      // Translucent filled fuselage faces sorted back-to-front (painter's order)
+      const sortedFaces = shipFaces
+        .map((f) => ({
+          pts: f.idx.map((k) => proj[k]),
+          fill: f.fill,
+          z: f.idx.reduce((acc, k) => acc + proj[k].z, 0) / f.idx.length,
+        }))
+        .sort((a, b) => a.z - b.z);
+      for (const f of sortedFaces) {
+        drawPolygon3D(ctx, f.pts, f.fill, null, 0);
+      }
+      // Depth-cued glowing wireframe edges
       ctx.strokeStyle = '#38bdf8';
       ctx.shadowColor = '#38bdf8';
-      ctx.shadowBlur = 8;
-      ctx.lineWidth = 2.2;
-      const proj = shipVerts.map(([x, y, z]) => cam.project(x / gamma, y, z, cx, cy, 1));
+      ctx.shadowBlur = 7;
+      ctx.lineWidth = 2.0;
       for (const [i, j] of shipEdges) {
+        ctx.globalAlpha = depthAlpha((proj[i].z + proj[j].z) * 0.5, 150, 0.30, 0.95);
         ctx.beginPath();
         ctx.moveTo(proj[i].sx, proj[i].sy);
         ctx.lineTo(proj[j].sx, proj[j].sy);
         ctx.stroke();
       }
+      ctx.globalAlpha = 1;
       // Thruster glow at tail
       const tail = cam.project(-145 / gamma, 0, 0, cx, cy, 1);
       const tGrad = ctx.createRadialGradient(tail.sx, tail.sy, 2, tail.sx, tail.sy, 18 + state.beta * 28);
@@ -292,7 +327,7 @@ export const relativity3dSim = {
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px Inter, sans-serif';
+      ctx.font = '11px Inter, sans-serif';
       ctx.fillText('Trajeto vertical (c·Δt₀)', sx, y + h - 14);
 
       // --- Right: Earth Reference Frame (diagonal zigzag, dilated time Δt = γ·Δt0) ---
@@ -314,8 +349,23 @@ export const relativity3dSim = {
       const p1x = p0x + halfSpan;
       const p2x = p0x + halfSpan * 2;
 
+      // Annotated Pythagorean right-triangle overlay
+      if (state.showPythagoras && state.beta > 0.08) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.10)';
+        ctx.beginPath();
+        ctx.moveTo(p0x, mirrorBot);
+        ctx.lineTo(p1x, mirrorTop);
+        ctx.lineTo(p1x, mirrorBot);
+        ctx.closePath();
+        ctx.fill();
+        // 90° right-angle marker at (p1x, mirrorBot)
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(p1x - 10, mirrorBot - 10, 10, 10);
+      }
+
       // Pythagorean zigzag path!
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.5)';
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.6)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(p0x, mirrorBot);
@@ -324,7 +374,7 @@ export const relativity3dSim = {
       ctx.stroke();
 
       // Right-triangle legs (vertical d and horizontal v·Δt)
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(p1x, mirrorTop);
@@ -333,6 +383,19 @@ export const relativity3dSim = {
       ctx.lineTo(p1x, mirrorBot);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      if (state.showPythagoras && state.beta > 0.08) {
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.fillStyle = '#fbbf24';
+        ctx.textAlign = 'right';
+        ctx.fillText('c·Δt', (p0x + p1x) * 0.5 - 6, (mirrorTop + mirrorBot) * 0.5 - 4);
+        ctx.fillStyle = '#38bdf8';
+        ctx.textAlign = 'left';
+        ctx.fillText('c·Δt₀', p1x + 5, (mirrorTop + mirrorBot) * 0.5 + 4);
+        ctx.fillStyle = '#34d399';
+        ctx.textAlign = 'center';
+        ctx.fillText('v·Δt', (p0x + p1x) * 0.5, mirrorBot + 15);
+      }
 
       // Moving mirrors & diagonal photon position synchronized with shipCycle!
       const curX = shipCycle < 0.5 ? p0x + (shipCycle * 2) * halfSpan : p1x + ((shipCycle - 0.5) * 2) * halfSpan;
@@ -349,8 +412,9 @@ export const relativity3dSim = {
       ctx.shadowBlur = 0;
 
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.fillText(`Diagonal maior (c·Δt) com c constante ⇒ Δt = ${gamma.toFixed(2)}·Δt₀`, exCenter, y + h - 14);
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Diagonal maior (c·Δt) ⇒ Δt = ${gamma.toFixed(2)}·Δt₀`, exCenter, y + h - 12);
     }
 
     function drawGammaGraph() {
@@ -403,13 +467,7 @@ export const relativity3dSim = {
       // Current draggable handle
       const curG = getGamma();
       const cx = mapX(state.beta), cy = mapY(curG);
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawHandle(ctx, cx, cy, state.draggingGraph, '#fbbf24', 7);
 
       ctx.fillStyle = '#fbbf24';
       ctx.font = 'bold 11px JetBrains Mono, monospace';
@@ -417,7 +475,7 @@ export const relativity3dSim = {
       ctx.fillText(`γ = ${curG.toFixed(2)}`, axX + 10, y + 52);
 
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText('0', axX, axY + 14);
       ctx.fillText('0,5c', mapX(0.5), axY + 14);

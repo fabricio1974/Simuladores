@@ -15,6 +15,7 @@ export const inductionSim = {
       magnetAngle: 0,
       polarity: 1, // +1: N right / S left; -1: S right / N left
       turns: 6,
+      resistance: 4,
       autoOscillate: false,
       acGenerator: false,
       oscFreq: 1.0,
@@ -70,6 +71,12 @@ export const inductionSim = {
       label: 'Número de espiras (N)',
       min: 2, max: 12, step: 1, value: state.turns, unit: ' espiras',
       onChange: (v) => { state.turns = v; },
+    });
+
+    addSlider(controlsEl, {
+      label: 'Resistência da Lâmpada (R)',
+      min: 2, max: 20, step: 1, value: state.resistance, unit: ' Ω',
+      onChange: (v) => { state.resistance = v; },
     });
 
     addSlider(controlsEl, {
@@ -162,7 +169,7 @@ export const inductionSim = {
       state.history.push({ flux, emf: state.emf });
       if (state.history.length > 260) state.history.shift();
 
-      const iInd = state.emf / 2.0; // assuming R = 2 Ohm
+      const iInd = state.emf / state.resistance;
       setTelemetry(telemetryEl, [
         ['Fluxo Φ', `${(flux * 100).toFixed(1)} mWb`],
         ['fem (ε)', `${state.emf.toFixed(2)} V`],
@@ -279,10 +286,11 @@ export const inductionSim = {
       ctx.lineTo(660, 120);
       ctx.stroke();
 
-      // 5. Incandescent Bulb (glows proportional to emf^2)
+      // 5. Incandescent Bulb (glows proportional to dissipated power P = emf^2 / R)
       const lx = 685;
       const ly = 72;
-      const glowStrength = Math.min(1, Math.abs(state.emf) / 5.5);
+      const power = (state.emf * state.emf) / state.resistance;
+      const glowStrength = Math.min(1, Math.sqrt(power / 8));
       if (glowStrength > 0.04) {
         const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 24 + glowStrength * 65);
         glow.addColorStop(0, `rgba(254, 240, 138, ${0.95 * glowStrength})`);
@@ -313,18 +321,30 @@ export const inductionSim = {
       ctx.fill();
       ctx.stroke();
 
-      // Dial ticks
-      for (let a = -60; a <= 60; a += 20) {
+      // Dial ticks (±5 V scale: major every 30°, minor every 15°)
+      for (let a = -60; a <= 60; a += 15) {
         const rad = ((a - 90) * Math.PI) / 180;
-        ctx.strokeStyle = a === 0 ? '#34d399' : '#64748b';
-        ctx.lineWidth = a === 0 ? 2 : 1;
+        const isMajor = a % 30 === 0;
+        ctx.strokeStyle = a === 0 ? '#34d399' : isMajor ? '#94a3b8' : '#475569';
+        ctx.lineWidth = a === 0 ? 2 : isMajor ? 1.5 : 1;
+        const innerR = isMajor ? gr - 14 : gr - 10;
         ctx.beginPath();
-        ctx.moveTo(gx + Math.cos(rad) * (gr - 14), gy + Math.sin(rad) * (gr - 14));
-        ctx.lineTo(gx + Math.cos(rad) * (gr - 5), gy + Math.sin(rad) * (gr - 5));
+        ctx.moveTo(gx + Math.cos(rad) * innerR, gy + Math.sin(rad) * innerR);
+        ctx.lineTo(gx + Math.cos(rad) * (gr - 4), gy + Math.sin(rad) * (gr - 4));
         ctx.stroke();
       }
-      // Needle
-      const deflection = Math.max(-1, Math.min(1, state.emf / 6)) * 60;
+      // Numeric scale labels (−5, 0, +5)
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const [deg, lbl] of [[-60, '−5'], [0, '0'], [60, '+5']]) {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        ctx.fillText(lbl, gx + Math.cos(rad) * (gr - 24), gy + Math.sin(rad) * (gr - 24));
+      }
+      ctx.textBaseline = 'alphabetic';
+      // Needle calibrated to ±5 V
+      const deflection = Math.max(-1, Math.min(1, state.emf / 5)) * 60;
       const nRad = ((deflection - 90) * Math.PI) / 180;
       ctx.strokeStyle = '#f87171';
       ctx.lineWidth = 2.5;
@@ -333,9 +353,9 @@ export const inductionSim = {
       ctx.lineTo(gx + Math.cos(nRad) * (gr - 12), gy + Math.sin(nRad) * (gr - 12));
       ctx.stroke();
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('GALVANÔMETRO', gx, gy + 30);
+      ctx.fillText('GALV. (V)', gx, gy + 32);
 
       // 7. Real-time Oscilloscope: Fluxo Φ(t) & fem ε(t)
       const ox = 40;

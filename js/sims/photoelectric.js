@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 const METAL_ORDER = ['Cs', 'Na', 'Zn', 'Cu', 'Pt'];
 const METALS = {
@@ -47,6 +47,8 @@ export const photoelectricSim = {
       wavelength: 390,
       intensity: 65,
       voltage: 0.0,
+      showOtherMetals: true,
+      useJoules: false,
       photons: [],
       electrons: [],
       spawnTimer: 0,
@@ -56,8 +58,10 @@ export const photoelectricSim = {
     };
 
     const cathodeX = 115, anodeX = 465, tubeTop = 85, tubeBot = 305;
-    const specBar = { x: 42, y: 454, w: 465, h: 24 };
+    const specBar = { x: 42, y: 446, w: 465, h: 24 };
     const graphBox = { x: 530, y: 68, w: 285, h: 310 };
+    const fmtE = (ev, dec = 2) => (state.useJoules ? `${(ev * 1.602).toFixed(dec)}×10⁻¹⁹ J` : `${ev.toFixed(dec)} eV`);
+    const fmtEShort = (ev) => (state.useJoules ? `${(ev * 1.602).toFixed(1)}e-19J` : `${ev.toFixed(1)}eV`);
 
     const cutBtn = document.createElement('button');
     cutBtn.className = 'btn';
@@ -95,6 +99,18 @@ export const photoelectricSim = {
       label: 'Tensão da Bateria (U)',
       min: -5.0, max: 5.0, step: 0.1, value: state.voltage, unit: ' V',
       onChange: (v) => { state.voltage = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Retas paralelas de outros metais',
+      checked: state.showOtherMetals,
+      onChange: (v) => { state.showOtherMetals = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Exibir energia em Joules (×10⁻¹⁹ J)',
+      checked: state.useJoules,
+      onChange: (v) => { state.useJoules = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -141,8 +157,8 @@ export const photoelectricSim = {
         updateFromGraphX(mx);
         return;
       }
-      // 3. Click Cathode Plate to cycle metal!
-      if (mx >= cathodeX - 24 && mx <= cathodeX + 24 && my >= tubeTop + 15 && my <= tubeBot - 15) {
+      // 3. Click Cathode Plate to cycle metal! (widened hitbox)
+      if (mx >= cathodeX - 36 && mx <= cathodeX + 36 && my >= tubeTop + 4 && my <= tubeBot - 10) {
         const idx = (METAL_ORDER.indexOf(state.metalKey) + 1) % METAL_ORDER.length;
         state.metalKey = METAL_ORDER[idx];
         metalSel.value = state.metalKey;
@@ -210,10 +226,10 @@ export const photoelectricSim = {
 
       const lam0 = Math.round(1240 / phi);
       setTelemetry(telemetryEl, [
-        ['E fóton', `${ePhoton.toFixed(2)} eV`],
+        ['E fóton', fmtE(ePhoton)],
         ['f', `${freqPHz.toFixed(2)}×10¹⁵ Hz`],
         ['Limiar λ₀', `${lam0} nm`],
-        ['Ec,máx', ePhoton > phi ? `${ecMax.toFixed(2)} eV` : '0 (Sem emissão)'],
+        ['Ec,máx', ePhoton > phi ? fmtE(ecMax) : '0 (Sem emissão)'],
         ['Corrente', `${(state.currentSmooth * 0.4).toFixed(1)} μA`],
       ]);
     }
@@ -336,10 +352,17 @@ export const photoelectricSim = {
       }
 
       if (ePhoton <= metal.phi && state.intensity > 0) {
-        ctx.fillStyle = 'rgba(248, 113, 113, 0.92)';
-        ctx.font = '600 12px Inter, sans-serif';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(102, tubeBot - 35, 376, 24, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = '600 11px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`h·f (${ePhoton.toFixed(2)} eV) < φ (${metal.phi.toFixed(2)} eV) — Abaixo da frequência de corte!`, 290, 195);
+        ctx.fillText(`h·f (${fmtE(ePhoton)}) < φ (${fmtE(metal.phi)}) — Sem emissão!`, 290, tubeBot - 19);
       }
 
       // Draggable EM Spectrum Bar at bottom-left
@@ -372,26 +395,20 @@ export const photoelectricSim = {
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#fef08a';
-        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`λ₀=${Math.round(lam0)}nm`, x0, sb.y - 10);
       }
 
       // Draggable wavelength handle on spectrum bar
       const curSx = sb.x + ((state.wavelength - 150) / 650) * sb.w;
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(curSx, sb.y + sb.h / 2, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawHandle(ctx, curSx, sb.y + sb.h / 2, state.dragging === 'spectrum', '#fbbf24', 9);
 
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.textAlign = 'left'; ctx.fillText('150nm (UV)', sb.x, sb.y + sb.h + 14);
-      ctx.textAlign = 'center'; ctx.fillText('Arraste no espectro (λ)', sb.x + sb.w / 2, sb.y + sb.h + 14);
-      ctx.textAlign = 'right'; ctx.fillText('800nm (IV)', sb.x + sb.w, sb.y + sb.h + 14);
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'left'; ctx.fillText('150nm (UV)', sb.x, sb.y + sb.h + 15);
+      ctx.textAlign = 'center'; ctx.fillText('Arraste no espectro (λ)', sb.x + sb.w / 2, sb.y + sb.h + 15);
+      ctx.textAlign = 'right'; ctx.fillText('800nm (IV)', sb.x + sb.w, sb.y + sb.h + 15);
 
       // Right Side: Interactive Graph Ec,max vs Frequency f
       const gb = graphBox;
@@ -406,7 +423,10 @@ export const photoelectricSim = {
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 12px Inter, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('Ec,máx (eV) × f (arraste na curva!)', gb.x + 12, gb.y + 24);
+      ctx.fillText(
+        state.useJoules ? 'Ec,máx (×10⁻¹⁹ J) × f (arraste!)' : 'Ec,máx (eV) × f (arraste na curva!)',
+        gb.x + 12, gb.y + 24
+      );
 
       const axX = gb.x + 38, axY = gb.y + gb.h - 38;
       const plotW = gb.w - 58, plotH = gb.h - 78;
@@ -420,16 +440,18 @@ export const photoelectricSim = {
       const mapEy = (ev) => axY - (Math.min(7, Math.max(0, ev)) / 7) * plotH;
 
       // Faded parallel lines for all other metals (showing universal Planck slope h!)
-      for (const mk of METAL_ORDER) {
-        if (mk === state.metalKey) continue;
-        const m = METALS[mk];
-        const f0m = m.phi / 4.1357;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        ctx.moveTo(mapFx(f0m), axY);
-        ctx.lineTo(mapFx(2.15), mapEy(2.15 * 4.1357 - m.phi));
-        ctx.stroke();
+      if (state.showOtherMetals) {
+        for (const mk of METAL_ORDER) {
+          if (mk === state.metalKey) continue;
+          const m = METALS[mk];
+          const f0m = m.phi / 4.1357;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.moveTo(mapFx(f0m), axY);
+          ctx.lineTo(mapFx(2.15), mapEy(2.15 * 4.1357 - m.phi));
+          ctx.stroke();
+        }
       }
 
       // Active metal curve
@@ -445,25 +467,21 @@ export const photoelectricSim = {
       ctx.beginPath();
       ctx.arc(mapFx(f0), axY, 4.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText('f₀', mapFx(f0), axY + 15);
 
       const curF = 3e8 / (state.wavelength * 1e-9) / 1e15;
       const curEc = Math.max(0, ePhoton - metal.phi);
-      ctx.fillStyle = lightColor;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mapFx(curF), mapEy(curEc), 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawHandle(ctx, mapFx(curF), mapEy(curEc), state.dragging === 'graph', lightColor, 7);
 
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('Retas paralelas: inclinação = h', gb.x + 44, gb.y + 54);
-      ctx.fillText('f (×10¹⁵ Hz)', axX + plotW - 72, axY + 28);
+      if (state.showOtherMetals) {
+        ctx.fillText('Retas paralelas: inclinação = h', gb.x + 44, gb.y + 54);
+      }
+      ctx.fillText('f (×10¹⁵ Hz)', axX + plotW - 78, axY + 28);
 
       // Energy Balance Bar Box below graph (E_photon = phi + Ec_max)
       const ebX = 530, ebY = 392, ebW = 285, ebH = 92;
@@ -481,30 +499,31 @@ export const photoelectricSim = {
       ctx.fillText('Balanço de Energia: E_fóton = φ + Ec,máx', ebX + 12, ebY + 18);
 
       const maxEv = 8.5;
-      const barW = ebW - 110;
+      const barX = ebX + 112;
+      const barW = ebW - 124;
       const drawBar = (y, label, val, color, extraVal = 0, extraCol = '#38bdf8') => {
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.font = '11px JetBrains Mono, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(label, ebX + 12, y + 11);
+        ctx.fillText(label, ebX + 10, y + 11);
         ctx.fillStyle = '#070b16';
-        ctx.fillRect(ebX + 94, y, barW, 14);
+        ctx.fillRect(barX, y, barW, 14);
         const w1 = Math.min(barW, (val / maxEv) * barW);
         ctx.fillStyle = color;
-        ctx.fillRect(ebX + 94, y, w1, 14);
+        ctx.fillRect(barX, y, w1, 14);
         if (extraVal > 0.01) {
           const w2 = Math.min(barW - w1, (extraVal / maxEv) * barW);
           ctx.fillStyle = extraCol;
-          ctx.fillRect(ebX + 94 + w1, y, w2, 14);
+          ctx.fillRect(barX + w1, y, w2, 14);
         }
       };
-      drawBar(ebY + 28, `φ (${metal.phi.toFixed(1)}eV)`, metal.phi, '#f87171');
-      drawBar(ebY + 50, `hf (${ePhoton.toFixed(1)}eV)`, Math.min(ePhoton, metal.phi), lightColor, curEc, '#38bdf8');
+      drawBar(ebY + 28, `φ (${fmtEShort(metal.phi)})`, metal.phi, '#f87171');
+      drawBar(ebY + 50, `hf (${fmtEShort(ePhoton)})`, Math.min(ePhoton, metal.phi), lightColor, curEc, '#38bdf8');
       ctx.fillStyle = curEc > 0 ? '#38bdf8' : '#f87171';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.fillText(
-        curEc > 0 ? `Sobra cinética (azul): Ec,máx = ${curEc.toFixed(2)} eV` : `Faltam ${(metal.phi - ePhoton).toFixed(2)} eV p/ arrancar e⁻`,
-        ebX + 12, ebY + 80
+        curEc > 0 ? `Sobra cinética: Ec = ${fmtE(curEc)}` : `Faltam ${fmtE(metal.phi - ePhoton)} p/ arrancar e⁻`,
+        ebX + 10, ebY + 82
       );
     }
 

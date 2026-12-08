@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
 
 export const gasesSim = {
   id: 'gases',
@@ -20,6 +20,8 @@ export const gasesSim = {
       particles: [],
       pvHistory: [],
       draggingPiston: false,
+      showIsotherms: true,
+      showVelVectors: false,
       thermalAction: 0, // +1 heating, -1 cooling, 0 idle
       t: 0,
     };
@@ -132,6 +134,18 @@ export const gasesSim = {
       onChange: (v) => { state.n = v; resetThermo(); },
     });
 
+    addCheckbox(controlsEl, {
+      label: 'Mostrar isotermas de referência',
+      checked: state.showIsotherms,
+      onChange: (v) => { state.showIsotherms = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Vetores de velocidade nas partículas',
+      checked: state.showVelVectors,
+      onChange: (v) => { state.showVelVectors = v; },
+    });
+
     addFormulaBox(controlsEl, [
       'P·V = n·R·T   |   ΔU = (3/2)·n·R·ΔT',
       '1ª Lei: ΔU = Q − τ   (τ = área sob P×V)',
@@ -232,16 +246,23 @@ export const gasesSim = {
       ctx.fillStyle = '#64748b';
       ctx.fillRect(cyl.x + cyl.w / 2 - 8, cyl.y - 24, 16, pistonY - cyl.y + 8);
       ctx.fillStyle = '#e8eefc';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(state.mode === 'isochoric' ? '🔒 V TRAVADO' : '↕ Arraste Êmbolo', cyl.x + cyl.w / 2, pistonY - 4);
+      if (state.mode !== 'isochoric') {
+        drawHandle(ctx, cyl.x + cyl.w - 16, pistonY - 8, state.draggingPiston, '#38bdf8', 7);
+      }
 
-      // Particles
+      // Particles (+ optional velocity vectors proportional to sqrt(T/300))
       const pColor = state.T > 420 ? '#f87171' : state.T > 280 ? '#fbbf24' : '#38bdf8';
-      ctx.fillStyle = pColor;
+      const vLen = Math.sqrt(state.T / 300) * 14;
       for (const p of state.particles) {
         const px = cyl.x + 6 + p.x * (cyl.w - 12);
         const py = pistonY + 6 + p.y * (gasH - 12);
+        if (state.showVelVectors) {
+          drawArrow(ctx, px, py, px + p.vx * vLen, py + p.vy * vLen, 'rgba(226, 232, 240, 0.58)', 1.3);
+        }
+        ctx.fillStyle = pColor;
         ctx.beginPath();
         ctx.arc(px, py, 3.8, 0, Math.PI * 2);
         ctx.fill();
@@ -264,8 +285,8 @@ export const gasesSim = {
         ctx.textBaseline = 'middle';
         ctx.fillText(icon, btn.x, btn.y - 1);
         ctx.fillStyle = '#cbd5e1';
-        ctx.font = '10px JetBrains Mono, monospace';
-        ctx.fillText(label, btn.x, btn.y + btn.r + 13);
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.fillText(label, btn.x, btn.y + btn.r + 14);
         ctx.restore();
       };
       drawThermalPad(flameBtn, '🔥', 'Aquecer', state.thermalAction > 0, '#ef4444');
@@ -304,31 +325,33 @@ export const gasesSim = {
       ctx.stroke();
 
       // Dashed reference isotherms (200K, 350K, 500K) with readable labels
-      ctx.save();
-      ctx.setLineDash([4, 5]);
-      ctx.lineWidth = 1;
-      for (const Tref of [200, 350, 500]) {
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-        ctx.beginPath();
-        let started = false;
-        let lastX = 0, lastY = 0;
-        for (let v = 3.5; v <= 20; v += 0.5) {
-          const p = (state.n * state.R * Tref) / v;
-          if (p > maxP) continue;
-          const x = mapX(v), y = mapY(p);
-          if (!started) { ctx.moveTo(x, y); started = true; }
-          else ctx.lineTo(x, y);
-          lastX = x; lastY = y;
+      if (state.showIsotherms) {
+        ctx.save();
+        ctx.setLineDash([4, 5]);
+        ctx.lineWidth = 1;
+        for (const Tref of [200, 350, 500]) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.beginPath();
+          let started = false;
+          let lastX = 0, lastY = 0;
+          for (let v = 3.5; v <= 20; v += 0.5) {
+            const p = (state.n * state.R * Tref) / v;
+            if (p > maxP) continue;
+            const x = mapX(v), y = mapY(p);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+            lastX = x; lastY = y;
+          }
+          ctx.stroke();
+          if (started) {
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+            ctx.font = '11px JetBrains Mono, monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText(`${Tref}K`, lastX - 2, lastY - 4);
+          }
         }
-        ctx.stroke();
-        if (started) {
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
-          ctx.font = '9px JetBrains Mono, monospace';
-          ctx.textAlign = 'right';
-          ctx.fillText(`${Tref}K`, lastX - 2, lastY - 4);
-        }
+        ctx.restore();
       }
-      ctx.restore();
 
       // Shaded Work Area under PV trajectory (green if expanding, red if compressing)
       if (state.pvHistory.length > 1) {
@@ -355,21 +378,23 @@ export const gasesSim = {
         ctx.stroke();
       }
 
-      // Current operating point
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mapX(state.V), mapY(getP()), 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      // Current operating point with drawHandle
+      drawHandle(ctx, mapX(state.V), mapY(getP()), state.draggingPiston, '#fbbf24', 7.5);
 
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.textAlign = 'left'; ctx.fillText('P (atm)', axX + 6, gy + 48);
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'left'; ctx.fillText('P (atm)', axX + 4, gy + 44);
       ctx.textAlign = 'right'; ctx.fillText('V (L)', axX + plotW, axY + 20);
-      ctx.fillStyle = '#34d399'; ctx.fillText('■ Expansão (τ > 0)', gx + gw - 16, gy + 48);
-      ctx.fillStyle = '#f87171'; ctx.fillText('■ Compressão (τ < 0)', gx + gw - 16, gy + 64);
+
+      // Compact translucent legend card in top-right (never collides with P label or isotherms)
+      const lx = gx + gw - 178, ly = gy + 34;
+      ctx.fillStyle = 'rgba(10, 17, 34, 0.84)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(lx, ly, 166, 40, 7); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#34d399'; ctx.fillText('■ Expansão (τ > 0)', lx + 10, ly + 16);
+      ctx.fillStyle = '#f87171'; ctx.fillText('■ Compressão (τ < 0)', lx + 10, ly + 33);
     }
 
     function destroy() {

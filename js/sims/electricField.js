@@ -1,4 +1,4 @@
-import { addSelect, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
 import { drawSphere3D } from '../engine3d.js';
 
 export const electricFieldSim = {
@@ -13,6 +13,7 @@ export const electricFieldSim = {
     const state = {
       preset: 'dipole',
       showFieldLines: true,
+      raysPerCharge: 12,
       showGridVectors: false,
       showEquipotentials: true,
       charges: [
@@ -73,6 +74,12 @@ export const electricFieldSim = {
       onChange: (v) => { state.showFieldLines = v; },
     });
 
+    addSlider(controlsEl, {
+      label: 'Densidade das linhas de força',
+      min: 6, max: 20, step: 2, value: state.raysPerCharge, unit: ' /carga',
+      onChange: (v) => { state.raysPerCharge = v; },
+    });
+
     addCheckbox(controlsEl, {
       label: 'Mostrar Superfícies Equipotenciais (V)',
       checked: state.showEquipotentials,
@@ -114,7 +121,7 @@ export const electricFieldSim = {
       state.dragStart = { x: mx, y: my };
       state.movedDist = 0;
 
-      if (Math.hypot(mx - state.probe.x, my - state.probe.y) < 18) {
+      if (Math.hypot(mx - state.probe.x, my - state.probe.y) < 26) {
         state.dragging = state.probe;
         return;
       }
@@ -232,7 +239,7 @@ export const electricFieldSim = {
         ? state.charges.filter((c) => c.q > 0).map((c) => ({ c, dir: 1 }))
         : state.charges.map((c) => ({ c, dir: -1 }));
 
-      const raysPerCharge = Math.max(8, Math.min(14, Math.round(28 / Math.max(1, seeds.length))));
+      const raysPerCharge = state.raysPerCharge;
       ctx.save();
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
       ctx.lineWidth = 1.6;
@@ -329,24 +336,24 @@ export const electricFieldSim = {
         const len = Math.min(72, 16 + mag * 10);
         drawArrow(ctx, state.probe.x, state.probe.y, state.probe.x + (ex / mag) * len, state.probe.y + (ey / mag) * len, '#fbbf24', 3);
       }
-      drawSphere3D(ctx, state.probe.x, state.probe.y, 8, '#fef08a', '#fbbf24', '#854d0e', '');
+      drawHandle(ctx, state.probe.x, state.probe.y, state.dragging === state.probe, '#fbbf24', 9);
 
-      // Floating readout near probe
-      const bx = Math.min(w - 140, state.probe.x + 14);
-      const by = Math.max(18, state.probe.y - 44);
+      // Floating readout near probe (11px legible)
+      const bx = Math.min(w - 150, state.probe.x + 16);
+      const by = Math.max(18, state.probe.y - 46);
       ctx.fillStyle = 'rgba(18, 25, 48, 0.9)';
       ctx.strokeStyle = '#fbbf24';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.roundRect(bx, by, 126, 36, 6);
+      ctx.roundRect(bx, by, 138, 40, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#fbbf24';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`|E| = ${mag.toFixed(1)} N/C`, bx + 8, by + 13);
+      ctx.fillText(`|E| = ${mag.toFixed(1)} N/C`, bx + 8, by + 15);
       ctx.fillStyle = V >= 0 ? '#fca5a5' : '#bae6fd';
-      ctx.fillText(`V = ${V >= 0 ? '+' : ''}${V.toFixed(1)} V`, bx + 8, by + 27);
+      ctx.fillText(`V = ${V >= 0 ? '+' : ''}${V.toFixed(1)} V`, bx + 8, by + 31);
     }
 
     function destroy() {

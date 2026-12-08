@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addButtonGroup, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
 
 const FLUIDS = {
   water: { name: 'Água (1.000 kg/m³)', rho: 1000, col: 'rgba(14, 165, 233, 0.34)', top: '#38bdf8' },
@@ -38,6 +38,7 @@ export const hydrostaticsSim = {
       areaRatio: 6, // A2 / A1 (2..12)
       carMass: 1200, // kg
       piston1Push: 0.25, // 0..1 normalized downward push
+      showVisualGuides: true,
       dragging: null, // 'block' | 'gauge' | 'piston1' | null
     };
 
@@ -96,6 +97,12 @@ export const hydrostaticsSim = {
       label: 'Carga no Êmbolo 2 (m₂)',
       min: 200, max: 2000, step: 100, value: state.carMass, unit: ' kg',
       onChange: (v) => { state.carMass = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Escala (m) e hachura V_sub',
+      checked: state.showVisualGuides,
+      onChange: (v) => { state.showVisualGuides = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -264,6 +271,30 @@ export const hydrostaticsSim = {
       ctx.lineTo(tank.x + tank.w, tank.y - 10);
       ctx.stroke();
 
+      // Graduated depth ruler (meters: 50 px = 1 m) on right tank wall
+      if (state.showVisualGuides) {
+        const rx = tank.x + tank.w;
+        ctx.save();
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.textAlign = 'left';
+        for (let halfM = 0; halfM <= 8; halfM++) {
+          const yTick = b.waterY + halfM * 25;
+          if (yTick > tank.y + tank.h - 2) break;
+          const isWhole = halfM % 2 === 0;
+          ctx.strokeStyle = isWhole ? '#cbd5e1' : 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = isWhole ? 1.8 : 1.1;
+          ctx.beginPath();
+          ctx.moveTo(rx, yTick);
+          ctx.lineTo(rx + (isWhole ? 10 : 6), yTick);
+          ctx.stroke();
+          if (isWhole) {
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(`${halfM / 2}m`, rx + 14, yTick + 4);
+          }
+        }
+        ctx.restore();
+      }
+
       // Dynamometer spring if holding the block!
       if (state.dragging === 'block') {
         ctx.strokeStyle = '#fbbf24';
@@ -285,18 +316,42 @@ export const hydrostaticsSim = {
       }
 
       // Draggable Block
+      const bLeft = state.blockX - b.sz / 2;
+      const bTop = state.blockY - b.sz / 2;
       ctx.fillStyle = b.bl.col;
       ctx.strokeStyle = b.bl.stroke;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(state.blockX - b.sz / 2, state.blockY - b.sz / 2, b.sz, b.sz, 6);
+      ctx.roundRect(bLeft, bTop, b.sz, b.sz, 6);
       ctx.fill();
       ctx.stroke();
+
+      // Diagonal hatching on submerged fraction V_sub
+      if (state.showVisualGuides && b.subFrac > 0.02) {
+        const subTop = Math.max(bTop, b.waterY);
+        const subH = (bTop + b.sz) - subTop;
+        if (subH > 2) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(bLeft + 2, subTop, b.sz - 4, subH - 2);
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
+          ctx.lineWidth = 1.6;
+          for (let d = -b.sz; d < b.sz * 2; d += 10) {
+            ctx.beginPath();
+            ctx.moveTo(bLeft + d, subTop + subH);
+            ctx.lineTo(bLeft + d + subH, subTop);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
       ctx.fillStyle = state.blockKey === 'ice' ? '#0f172a' : '#ffffff';
       ctx.font = 'bold 11px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(b.bl.name.split(' ')[0], state.blockX, state.blockY - 2);
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.fillText(`${b.mass.toFixed(1)} kg`, state.blockX, state.blockY + 13);
 
       // Weight (P) and Buoyancy (E) vectors with crisp labels
@@ -328,9 +383,9 @@ export const hydrostaticsSim = {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('P', state.gauge.x, state.gauge.y + 3);
+      ctx.fillText('P', state.gauge.x, state.gauge.y + 4);
       ctx.fillStyle = '#e8eefc';
       ctx.fillText(`${pKPa.toFixed(1)} kPa`, state.gauge.x, state.gauge.y - 22);
       ctx.fillStyle = '#94a3b8';
@@ -371,19 +426,22 @@ export const hydrostaticsSim = {
       ctx.lineTo(p2X - p2W / 2, botY - 58); ctx.lineTo(p2X - p2W / 2, 120);
       ctx.stroke();
 
-      // Draggable Piston 1 (Small Area A1)
+      // Draggable Piston 1 (Small Area A1) with touch-friendly drawHandle
       ctx.fillStyle = state.dragging === 'piston1' ? '#38bdf8' : '#fbbf24';
       ctx.fillRect(p1X - p1W / 2 + 2, p1Y - 14, p1W - 4, 14);
+      drawHandle(ctx, p1X, p1Y - 7, state.dragging === 'piston1', '#fbbf24', 8);
       const F2 = state.carMass * state.g;
       const F1 = F2 / state.areaRatio;
-      drawArrow(ctx, p1X, p1Y - 68, p1X, p1Y - 18, '#fbbf24', 3.5);
+      drawArrow(ctx, p1X, p1Y - 68, p1X, p1Y - 22, '#fbbf24', 3.5);
       ctx.fillStyle = '#fbbf24';
       ctx.font = 'bold 12px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`F₁ = ${F1.toFixed(0)} N`, p1X, p1Y - 76);
       ctx.fillStyle = '#bae6fd';
-      ctx.font = '10px Inter, sans-serif';
-      ctx.fillText('↕ Arraste Êmbolo 1', p1X, p1Y + 14);
+      ctx.font = '11px Inter, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('↕ Arraste', p1X - p1W / 2 - 10, p1Y - 3);
+      ctx.textAlign = 'center';
 
       // Large Piston 2 + Heavy Vehicle Load (Large Area A2)
       ctx.fillStyle = '#64748b';

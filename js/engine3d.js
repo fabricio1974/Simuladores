@@ -199,3 +199,27 @@ export function renderScene3D(ctx, cam, cx, cy, scale, atoms, bonds = []) {
   }
   return projected;
 }
+
+export function depthAlpha(z, zRange = 200, minA = 0.22, maxA = 1.0) {
+  const frac = (z + zRange) / (2 * zRange);
+  const clamped = Math.max(0, Math.min(1, frac));
+  return Math.max(0, Math.min(1, minA + clamped * (maxA - minA)));
+}
+
+export function drawPolygon3D(ctx, pts, fill = null, stroke = null, lineWidth = 1.5) {
+  if (!pts || pts.length < 3) return;
+  ctx.save();
+  ctx.beginPath();
+  pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+  ctx.restore();
+}

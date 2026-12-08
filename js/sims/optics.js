@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
 
 export const opticsSim = {
   id: 'optics',
@@ -15,6 +15,7 @@ export const opticsSim = {
       pMag: 185,
       hObj: 75,
       showThirdRay: true,
+      showGaussCard: true,
       dragging: null, // 'object' | 'focus' | null
     };
 
@@ -105,6 +106,12 @@ export const opticsSim = {
       label: 'Mostrar 3º raio notável (via foco)',
       checked: state.showThirdRay,
       onChange: (v) => { state.showThirdRay = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Mostrar cartão Equação de Gauss',
+      checked: state.showGaussCard,
+      onChange: (v) => { state.showGaussCard = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -255,48 +262,45 @@ export const opticsSim = {
 
       drawOpticalElement();
 
-      // Focal points F & Center of Curvature C = 2F (accurately placed!)
-      const drawMark = (x, label, col = '#fbbf24') => {
+      // Focal points F & Center of Curvature C = 2F (F/F' use touch-friendly drawHandle!)
+      const drawMark = (x, label, col = '#fbbf24', isHandle = false) => {
         if (x < 12 || x > w - 12) return;
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(x, cy, 5, 0, Math.PI * 2);
-        ctx.fill();
+        if (isHandle) {
+          drawHandle(ctx, x, cy, state.dragging === 'focus', col, 6);
+        } else {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(x, cy, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillStyle = col;
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(label, x, cy + 18);
+        ctx.fillText(label, x, cy + 20);
       };
 
       if (isLens) {
-        drawMark(cx - state.fMag, 'F');
-        drawMark(cx + state.fMag, "F'");
+        drawMark(cx - state.fMag, 'F', '#fbbf24', true);
+        drawMark(cx + state.fMag, "F'", '#fbbf24', true);
         drawMark(cx - 2 * state.fMag, '2F', '#94a3b8');
         drawMark(cx + 2 * state.fMag, "2F'", '#94a3b8');
       } else if (state.type === 'mirror-conc') {
-        drawMark(cx - state.fMag, 'F');
+        drawMark(cx - state.fMag, 'F', '#fbbf24', true);
         drawMark(cx - 2 * state.fMag, 'C (2F)', '#94a3b8');
       } else {
-        drawMark(cx + state.fMag, 'F (virtual)');
+        drawMark(cx + state.fMag, 'F (virtual)', '#fbbf24', true);
         drawMark(cx + 2 * state.fMag, 'C (2F)', '#94a3b8');
       }
 
-      // Draggable Object Arrow
+      // Draggable Object Arrow (classic triangular arrowhead + touch handle)
       const objX = cx - p;
       const objTopY = cy - state.hObj;
-      ctx.strokeStyle = '#34d399';
-      ctx.fillStyle = '#34d399';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(objX, cy); ctx.lineTo(objX, objTopY);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(objX, objTopY, 6, 0, Math.PI * 2);
-      ctx.fill();
+      drawArrow(ctx, objX, cy, objX, objTopY, '#34d399', 3.5);
+      drawHandle(ctx, objX, objTopY, state.dragging === 'object', '#34d399', 6);
       ctx.fillStyle = '#34d399';
       ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Objeto', objX, objTopY + (state.hObj >= 0 ? -12 : 18));
+      ctx.fillText('Objeto', objX, objTopY + (state.hObj >= 0 ? -16 : 22));
 
       // Image & 3 Principal Rays
       const denom = 1 / f - 1 / p;
@@ -360,22 +364,31 @@ export const opticsSim = {
           }
         }
 
-        // Image Arrow
+        // Image Arrow (classic triangular arrowhead; dashed stem when virtual!)
         ctx.save();
-        if (isVirtual) ctx.setLineDash([6, 4]);
-        ctx.strokeStyle = '#f87171';
+        if (isVirtual) {
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = '#f87171';
+          ctx.fillStyle = '#f87171';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(imgX, cy); ctx.lineTo(imgX, imgTopY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const dir = Math.sign(imgTopY - cy) || -1;
+          ctx.beginPath();
+          ctx.moveTo(imgX, imgTopY);
+          ctx.lineTo(imgX - 6, imgTopY - dir * 10);
+          ctx.lineTo(imgX + 6, imgTopY - dir * 10);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          drawArrow(ctx, imgX, cy, imgX, imgTopY, '#f87171', 3.5);
+        }
         ctx.fillStyle = '#f87171';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.moveTo(imgX, cy); ctx.lineTo(imgX, imgTopY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(imgX, imgTopY, 5, 0, Math.PI * 2);
-        ctx.fill();
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(isVirtual ? 'Imagem (Virtual)' : 'Imagem (Real)', imgX, imgTopY + (hImg >= 0 ? -12 : 16));
+        ctx.fillText(isVirtual ? 'Imagem (Virtual)' : 'Imagem (Real)', imgX, imgTopY + (hImg >= 0 ? -14 : 18));
         ctx.restore();
       } else {
         // p === f -> Rays emerge parallel (Improper image at infinity!)
@@ -404,29 +417,31 @@ export const opticsSim = {
         ctx.fillText('Objeto sobre o Foco (p = f): raios emergem paralelos → Imagem Imprópria (∞)', cx, 36);
       }
 
-      // Live Solved Gauss Equation Card (top-left of canvas!)
-      ctx.save();
-      ctx.fillStyle = 'rgba(18, 25, 48, 0.88)';
-      ctx.strokeStyle = '#26335c';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.roundRect(14, 14, 272, 62, 9); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('EQUAÇÃO DE GAUSS (AO VIVO)', 24, 30);
-      ctx.fillStyle = '#e8eefc';
-      ctx.font = '11px JetBrains Mono, monospace';
-      if (pPrime !== null) {
-        const A = -pPrime / p;
-        ctx.fillText(`1/(${f}) = 1/(${p}) + 1/(${pPrime.toFixed(1)})`, 24, 48);
-        ctx.fillStyle = '#34d399';
-        ctx.fillText(`p' = ${pPrime.toFixed(1)} cm  |  A = −p'/p = ${A.toFixed(2)}×`, 24, 65);
-      } else {
-        ctx.fillText(`1/(${f}) = 1/(${p}) + 1/(∞)`, 24, 48);
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillText("p' = ∞  (Imagem Imprópria)", 24, 65);
+      // Live Solved Gauss Equation Card (toggleable!)
+      if (state.showGaussCard) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(18, 25, 48, 0.88)';
+        ctx.strokeStyle = '#26335c';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.roundRect(14, 14, 276, 62, 9); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('EQUAÇÃO DE GAUSS (AO VIVO)', 24, 30);
+        ctx.fillStyle = '#e8eefc';
+        ctx.font = '11px JetBrains Mono, monospace';
+        if (pPrime !== null) {
+          const A = -pPrime / p;
+          ctx.fillText(`1/(${f}) = 1/(${p}) + 1/(${pPrime.toFixed(1)})`, 24, 48);
+          ctx.fillStyle = '#34d399';
+          ctx.fillText(`p' = ${pPrime.toFixed(1)} cm  |  A = −p'/p = ${A.toFixed(2)}×`, 24, 65);
+        } else {
+          ctx.fillText(`1/(${f}) = 1/(${p}) + 1/(∞)`, 24, 48);
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillText("p' = ∞  (Imagem Imprópria)", 24, 65);
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     function destroy() {

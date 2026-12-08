@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 const BLOCK_METALS = {
   Al: { name: 'Alumínio (c = 0,22 cal/g°C)', c: 0.22, col: '#94a3b8', stroke: '#e2e8f0' },
@@ -77,6 +77,7 @@ export const calorimetrySim = {
       barAreaM2: 0.001, // 10 cm^2
       tHot: 100,     // °C
       tCold: 0,      // °C
+      useJoules: false,
       dragging: null, // 'curve' | 'block' | 'barL' | null
       t: 0,
     };
@@ -158,6 +159,18 @@ export const calorimetrySim = {
       label: 'Massa do Bloco (m_b)',
       min: 50, max: 500, step: 50, value: state.mBlock, unit: ' g',
       onChange: (v) => { state.mBlock = v; resetMixer(); },
+    });
+
+    addSlider(controlsEl, {
+      label: 'Temp. Inicial Água (T_água)',
+      min: 5, max: 60, step: 1, value: state.tWater0, unit: ' °C',
+      onChange: (v) => { state.tWater0 = v; resetMixer(); },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Exibir energia em Joules (kJ / J)',
+      checked: state.useJoules,
+      onChange: (v) => { state.useJoules = v; },
     });
 
     addSelect(controlsEl, {
@@ -259,10 +272,11 @@ export const calorimetrySim = {
           }
         }
         const ph = evalWaterPhase(state.qPerG);
-        const qTotalKcal = (state.qPerG * state.massH2O) / 1000;
+        const qCal = state.qPerG * state.massH2O;
+        const qStr = state.useJoules ? `${((qCal * 4.186) / 1000).toFixed(1)} kJ` : `${(qCal / 1000).toFixed(1)} kcal`;
         setTelemetry(telemetryEl, [
           ['Temperatura', `${ph.T.toFixed(1)} °C`],
-          ['Calor Total Q', `${qTotalKcal.toFixed(1)} kcal`],
+          ['Calor Total Q', qStr],
           ['Estado', ph.phase],
           ['Processo', ph.kind],
         ]);
@@ -283,11 +297,12 @@ export const calorimetrySim = {
           }
         }
         const qExchanged = cW * (state.curTWater - state.tWater0);
+        const qExStr = state.useJoules ? `${((qExchanged * 4.186) / 1000).toFixed(2)} kJ` : `${(qExchanged / 1000).toFixed(2)} kcal`;
         setTelemetry(telemetryEl, [
           ['T_bloco', `${state.curTBlock.toFixed(1)} °C`],
           ['T_água', `${state.curTWater.toFixed(1)} °C`],
           ['T_equilíbrio', `${tEq.toFixed(1)} °C`],
-          ['Q trocado', `${(qExchanged / 1000).toFixed(2)} kcal`],
+          ['Q trocado', qExStr],
           ['Status', !state.submerged ? 'Arraste o bloco p/ água!' : boiled ? '♨️ Água entrou em ebulição (100 °C)!' : '∑Q = 0 (Troca de calor!)'],
         ]);
       } else {
@@ -402,9 +417,9 @@ export const calorimetrySim = {
         ctx.beginPath(); ctx.moveTo(axX, ry); ctx.lineTo(axX + plotW, ry); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.font = '11px JetBrains Mono, monospace';
         ctx.textAlign = 'right';
-        ctx.fillText(`${refT}°C`, axX - 6, ry + 3);
+        ctx.fillText(`${refT}°C`, axX - 6, ry + 4);
       }
 
       // Axes
@@ -420,22 +435,25 @@ export const calorimetrySim = {
       pts.forEach(([q, T], idx) => (idx === 0 ? ctx.moveTo(mapX(q), mapY(T)) : ctx.lineTo(mapX(q), mapY(T))));
       ctx.stroke();
 
-      // Highlight Latent Heat Plateaus!
+      // Highlight Latent Heat Plateaus (clear of draggable handle!)
       ctx.fillStyle = '#fbbf24';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('Fusão (Latente)', mapX(10) + 4, mapY(0) + 20);
       ctx.textAlign = 'center';
-      ctx.fillText('Fusão (Latente)', mapX(50), mapY(0) - 8);
-      ctx.fillText('Ebulição (Latente: Lv = 540 cal/g)', mapX(460), mapY(100) - 8);
+      ctx.fillText(
+        state.useJoules ? 'Ebulição (Lv = 2260 J/g)' : 'Ebulição (Lv = 540 cal/g)',
+        mapX(460), mapY(100) - 16
+      );
 
-      // Draggable Operating Point
+      // Draggable Operating Point with touch-friendly drawHandle
       const curX = mapX(state.qPerG), curY = mapY(ph.T);
-      ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(curX, curY, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawHandle(ctx, curX, curY, state.dragging === 'curve', '#fbbf24', 8);
 
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'right';
-      ctx.fillText('Calor fornecido Q (cal/g)', axX + plotW, axY + 22);
+      ctx.fillText(state.useJoules ? 'Calor fornecido Q (J/g)' : 'Calor fornecido Q (cal/g)', axX + plotW, axY + 22);
     }
 
     function drawCalorimeterMixer(w, h) {
@@ -593,7 +611,7 @@ export const calorimetrySim = {
       ctx.fillText('FONTE FRIA', coldX + 44, 122);
       ctx.fillStyle = '#ffffff'; ctx.font = 'bold 16px JetBrains Mono, monospace';
       ctx.fillText(`${state.tCold}°C`, coldX + 44, 146);
-      ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+      ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.fillText('↔ Arraste L', coldX + 44, 184);
 
       // Length dimension line below bar
@@ -608,7 +626,7 @@ export const calorimetrySim = {
       ctx.strokeStyle = phiW >= 10 ? '#34d399' : '#94a3b8';
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.roundRect(w - 196, 30, 152, 46, 8); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 9.5px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
       ctx.fillText('FLUXO DE CALOR Φ', w - 120, 46);
       ctx.fillStyle = phiW >= 10 ? '#34d399' : '#fbbf24'; ctx.font = 'bold 16px JetBrains Mono, monospace';
       ctx.fillText(fluxTxt, w - 120, 67);

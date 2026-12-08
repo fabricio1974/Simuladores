@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
 import { drawSphere3D } from '../engine3d.js';
 
 const TRACKS = {
@@ -42,6 +42,9 @@ export const energySim = {
       vTang: 0,
       eTotalRef: 0,
       eDiss: 0,
+      timeScale: 1,
+      showTrail: true,
+      trail: [],
     };
 
     const cx = canvas.width * 0.41;
@@ -58,6 +61,7 @@ export const energySim = {
       state.h0 = tr.y(state.x);
       state.eTotalRef = state.mass * state.g * state.h0;
       state.eDiss = 0;
+      state.trail = [];
       h0Slider.setDisplayValue(Math.min(10, Math.max(1, Number(state.h0.toFixed(1)))));
     };
 
@@ -75,6 +79,7 @@ export const energySim = {
       state.h0 = tr.y(state.x);
       state.eTotalRef = state.mass * state.g * state.h0;
       state.eDiss = 0;
+      state.trail = [];
       state.playing = true;
       pauseBtn.textContent = 'Pausar';
     };
@@ -124,6 +129,22 @@ export const energySim = {
       label: 'Gravidade (g)',
       min: 1.6, max: 20, step: 0.2, value: state.g, unit: ' m/s²',
       onChange: (v) => { state.g = v; resetFromH0(); },
+    });
+    addButtonGroup(controlsEl, {
+      label: 'Velocidade (Câmera Lenta)',
+      columns: 3,
+      value: '1',
+      options: [
+        { value: '0.25', label: '0,25×' },
+        { value: '0.5', label: '0,5×' },
+        { value: '1', label: '1× Real' },
+      ],
+      onChange: (v) => { state.timeScale = parseFloat(v); },
+    });
+    addCheckbox(controlsEl, {
+      label: 'Rastro de velocidade (ciano→vermelho)',
+      checked: state.showTrail,
+      onChange: (v) => { state.showTrail = v; },
     });
     addFormulaBox(controlsEl, [
       'Ep = m·g·h   |   Ec = ½·m·v²',
@@ -179,7 +200,7 @@ export const energySim = {
 
       if (state.playing && !state.dragging) {
         const sub = 10;
-        const hDt = dt / sub;
+        const hDt = (dt * state.timeScale) / sub;
         for (let i = 0; i < sub; i++) {
           // RK2 Midpoint integrator along curved track
           const evalAcc = (xPos, vT) => {
@@ -219,6 +240,10 @@ export const energySim = {
             state.eDiss = Math.min(state.eTotalRef, state.eDiss + state.mu * state.mass * state.g * k2.cosT * Math.abs(ds));
           }
         }
+        const vMax = Math.sqrt(Math.max(1, 2 * state.g * Math.max(1, state.h0)));
+        const bpNow = getBallScreenPos();
+        state.trail.push({ x: bpNow.x, y: bpNow.y, vNorm: Math.min(1, Math.abs(state.vTang) / vMax) });
+        if (state.trail.length > 38) state.trail.shift();
       }
 
       const h = tr.y(state.x);
@@ -267,9 +292,20 @@ export const energySim = {
       ctx.lineTo(w - 220, groundY);
       ctx.stroke();
 
-      // Curved Track
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 7;
+      // Roller-coaster vertical support pillars under the track
+      ctx.save();
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.42)';
+      ctx.lineWidth = 2;
+      for (const sx of [-9, -6, -3, 0, 3, 6, 9]) {
+        const px = cx + sx * scaleX;
+        const py = groundY - tr.y(sx) * scaleY;
+        if (groundY - py > 6) {
+          ctx.beginPath(); ctx.moveTo(px, groundY); ctx.lineTo(px, py + 2); ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Curved Track with metallic inner rail highlight
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let x = tr.minX; x <= tr.maxX; x += 0.15) {
@@ -278,7 +314,28 @@ export const energySim = {
         if (x === tr.minX) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 7;
       ctx.stroke();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Speed-colored trail (cyan slow -> amber medium -> red fast!)
+      if (state.showTrail && state.trail.length > 1) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = 1; i < state.trail.length; i++) {
+          const p0 = state.trail[i - 1], p1 = state.trail[i];
+          const vn = p1.vNorm;
+          const col = vn < 0.5 ? '#38bdf8' : vn < 0.8 ? '#fbbf24' : '#ef4444';
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = (i / state.trail.length) * 0.82;
+          ctx.lineWidth = 3 + (i / state.trail.length) * 3;
+          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // Ball offset cleanly along track normal!
       const bp = getBallScreenPos();
@@ -289,19 +346,19 @@ export const energySim = {
       const ec = 0.5 * state.mass * state.vTang * state.vTang;
       const eMax = Math.max(1, state.eTotalRef);
 
-      const chartX = w - 195, chartY = 65, chartH = 270;
+      const chartX = w - 195, chartY = 76, chartH = 252;
       ctx.fillStyle = 'rgba(18, 25, 48, 0.9)';
       ctx.strokeStyle = '#26335c';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(chartX - 16, chartY - 34, 192, chartH + 74, 10);
+      ctx.roundRect(chartX - 16, chartY - 40, 192, chartH + 80, 10);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 12px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Energias (J)', chartX + 80, chartY - 14);
+      ctx.fillText('Energias (J)', chartX + 80, chartY - 18);
 
       const bars = [
         { label: 'Ep', val: ep, color: '#818cf8' },
@@ -312,8 +369,12 @@ export const energySim = {
       bars.forEach((b, i) => {
         const bx = chartX + i * 42;
         const bh = Math.min(chartH, (b.val / eMax) * chartH);
+        const topY = chartY + chartH - bh;
         ctx.fillStyle = b.color;
-        ctx.fillRect(bx, chartY + chartH - bh, 26, bh);
+        ctx.fillRect(bx, topY, 26, bh);
+        ctx.fillStyle = b.color;
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.fillText(`${Math.round(b.val)}J`, bx + 13, Math.max(chartY - 3, topY - 5));
         ctx.fillStyle = '#e8eefc';
         ctx.font = '11px JetBrains Mono, monospace';
         ctx.fillText(b.label, bx + 13, chartY + chartH + 18);

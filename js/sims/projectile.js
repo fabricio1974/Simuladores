@@ -1,4 +1,4 @@
-import { addSlider, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
 import { drawSphere3D } from '../engine3d.js';
 
 export const projectileSim = {
@@ -17,6 +17,9 @@ export const projectileSim = {
       g: 9.8,
       targetX: 60, // meters
       showVectors: true,
+      showPreview: true,
+      showTimeMarks: true,
+      timeScale: 1,
       playing: true,
       t: 0,
       trail: [],
@@ -110,6 +113,27 @@ export const projectileSim = {
       min: 1.6, max: 20, step: 0.2, value: state.g, unit: ' m/s²',
       onChange: (v) => { state.g = v; launch(false); },
     });
+    addButtonGroup(controlsEl, {
+      label: 'Velocidade (Câmera Lenta)',
+      columns: 3,
+      value: '1',
+      options: [
+        { value: '0.25', label: '0,25×' },
+        { value: '0.5', label: '0,5×' },
+        { value: '1', label: '1× Real' },
+      ],
+      onChange: (v) => { state.timeScale = parseFloat(v); },
+    });
+    addCheckbox(controlsEl, {
+      label: 'Mostrar prévia tracejada',
+      checked: state.showPreview,
+      onChange: (v) => { state.showPreview = v; },
+    });
+    addCheckbox(controlsEl, {
+      label: 'Marcas de tempo (Δt = 0,5 s)',
+      checked: state.showTimeMarks,
+      onChange: (v) => { state.showTimeMarks = v; },
+    });
     addCheckbox(controlsEl, {
       label: 'Mostrar vetores (vₓ, vᵧ, v)',
       checked: state.showVectors,
@@ -137,7 +161,7 @@ export const projectileSim = {
       const aim = getAimHandlePos(scale);
       const tx = state.originX + state.targetX * scale;
 
-      if (Math.hypot(mx - aim.x, my - aim.y) < 22) {
+      if (Math.hypot(mx - aim.x, my - aim.y) < 26) {
         if (state.trail.length > 6) {
           state.ghostTrails.push({ angle: state.angle, pts: [...state.trail] });
           if (state.ghostTrails.length > 4) state.ghostTrails.shift();
@@ -204,7 +228,7 @@ export const projectileSim = {
       const { vx, vy0, tFlight, maxH, range } = getFlightStats();
 
       if (state.playing) {
-        const nextT = state.t + dt;
+        const nextT = state.t + dt * state.timeScale;
         if (nextT >= tFlight) {
           state.t = tFlight;
           state.playing = false;
@@ -245,7 +269,7 @@ export const projectileSim = {
       // Ground & auto-scaled meter ruler
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(0, state.groundY, w, h - state.groundY);
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, state.groundY);
@@ -254,7 +278,7 @@ export const projectileSim = {
 
       const meterStep = scale < 3.5 ? 25 : scale < 6.5 ? 10 : 5;
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       for (let m = 0; state.originX + m * scale < w - 16; m += meterStep) {
         const gx = state.originX + m * scale;
@@ -291,21 +315,23 @@ export const projectileSim = {
       ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.fillText(isHit ? '🎯 ACERTOU!' : `Alvo (${state.targetX}m)`, tx, state.groundY + 35);
 
-      // Dashed parabola preview (especially useful while aiming!)
-      ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-      ctx.setLineDash([5, 6]);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      for (let k = 0; k <= 40; k++) {
-        const tt = (k / 40) * tFlight;
-        const px = state.originX + vx * tt * scale;
-        const py = state.groundY - Math.max(0, state.h0 + vy0 * tt - 0.5 * state.g * tt * tt) * scale;
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+      // Dashed parabola preview (toggleable for aiming challenge!)
+      if (state.showPreview) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.setLineDash([5, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let k = 0; k <= 40; k++) {
+          const tt = (k / 40) * tFlight;
+          const px = state.originX + vx * tt * scale;
+          const py = state.groundY - Math.max(0, state.h0 + vy0 * tt - 0.5 * state.g * tt * tt) * scale;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.stroke();
-      ctx.restore();
 
       // Ghost trails from previous launches (comparing 30° vs 60°!)
       state.ghostTrails.forEach((gt, gIdx) => {
@@ -323,7 +349,7 @@ export const projectileSim = {
         const peak = gt.pts[Math.floor(gt.pts.length / 2)];
         if (peak) {
           ctx.fillStyle = 'rgba(165, 180, 252, 0.78)';
-          ctx.font = '10px JetBrains Mono, monospace';
+          ctx.font = '11px JetBrains Mono, monospace';
           ctx.fillText(`${gt.angle}°`, state.originX + peak.x * scale, state.groundY - peak.y * scale - 6);
         }
         ctx.restore();
@@ -343,6 +369,24 @@ export const projectileSim = {
         ctx.stroke();
       }
 
+      // Stroboscopic time markers every 0.5s (shows constant Δx in MU and growing Δy in MUV!)
+      if (state.showTimeMarks && state.t >= 0.5) {
+        ctx.save();
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        for (let tm = 0.5; tm <= state.t + 1e-6; tm += 0.5) {
+          const mx = state.originX + vx * tm * scale;
+          const my = state.groundY - Math.max(0, state.h0 + vy0 * tm - 0.5 * state.g * tm * tm) * scale;
+          ctx.fillStyle = '#e0f2fe';
+          ctx.strokeStyle = '#0284c7';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(mx, my, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#bae6fd';
+          ctx.fillText(`${tm.toFixed(1)}s`, mx, my - 9);
+        }
+        ctx.restore();
+      }
+
       // Cannon barrel + draggable aim vector handle
       const aim = getAimHandlePos(scale);
       ctx.save();
@@ -359,13 +403,7 @@ export const projectileSim = {
       drawSphere3D(ctx, aim.cx, aim.cy, 8, '#cbd5e1', '#64748b', '#1e293b', '');
 
       drawArrow(ctx, aim.cx, aim.cy, aim.x, aim.y, 'rgba(251, 191, 36, 0.7)', 2.2);
-      ctx.fillStyle = '#fbbf24';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(aim.x, aim.y, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawHandle(ctx, aim.x, aim.y, state.dragging === 'aim', '#fbbf24', 8);
 
       // Projectile
       const x = vx * state.t;

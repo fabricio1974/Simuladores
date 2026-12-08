@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addButtonGroup, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 const METALS = {
   Al:    { name: 'Alumínio (α = 24×10⁻⁶ °C⁻¹)', alpha: 24e-6, col: '#94a3b8', stroke: '#e2e8f0' },
@@ -26,6 +26,7 @@ export const thermalExpansionSim = {
       mode: 'scales', // 'scales' | 'linear' | 'bimetal' | 'water'
       tempC: 25,      // -273 to 200 °C
       L0: 1.0,        // meters
+      visualZoom: 100, // visual exaggeration factor (50x..400x)
       metal1: 'Al',
       metal2: 'Steel',
       waterT: 4.0,    // 0 to 10 °C
@@ -86,6 +87,12 @@ export const thermalExpansionSim = {
       onChange: (v) => { state.L0 = v; },
     });
 
+    addSlider(controlsEl, {
+      label: 'Ampliação Visual (ΔL/Furo)',
+      min: 50, max: 400, step: 25, value: state.visualZoom, unit: '×',
+      onChange: (v) => { state.visualZoom = v; },
+    });
+
     const wSlider = addSlider(controlsEl, {
       label: 'Temp. da Água Anômala (0–10°C)',
       min: 0, max: 10, step: 0.2, value: state.waterT, unit: ' °C',
@@ -123,7 +130,7 @@ export const thermalExpansionSim = {
     };
 
     const updateWaterFromX = (mx) => {
-      const frac = Math.max(0, Math.min(1, (mx - 80) / 335));
+      const frac = Math.max(0, Math.min(1, (mx - 104) / 315));
       state.waterT = Math.round(frac * 50) / 5;
       wSlider.setDisplayValue(state.waterT);
     };
@@ -220,13 +227,22 @@ export const thermalExpansionSim = {
         const y = botY - ((m.c + 273) / 473) * colH;
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
         ctx.setLineDash([4, 5]);
-        ctx.beginPath(); ctx.moveTo(95, y); ctx.lineTo(w - 50, y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(118, y); ctx.lineTo(w - 50, y); ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.font = '11px JetBrains Mono, monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(m.label, 14, y + 3);
+        ctx.fillText(m.label, 12, y + 4);
       }
+
+      // Horizontal draggable pointer bar drawn behind tubes/ticks so numbers stay crisp
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(162, fillY); ctx.lineTo(685, fillY); ctx.stroke();
+      ctx.restore();
+      drawHandle(ctx, 162, fillY, state.dragging === 'thermo', '#ffffff', 7);
 
       // Draw 3 synced thermometers
       for (const c of cols) {
@@ -250,28 +266,26 @@ export const thermalExpansionSim = {
         ctx.font = 'bold 16px JetBrains Mono, monospace';
         ctx.fillText(c.val, c.x, botY + 66);
 
-        // Numeric tick labels beside each thermometer tube
+        // Numeric tick labels beside each thermometer tube (11px, offset clear of guide)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1.2;
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '9px JetBrains Mono, monospace';
+        ctx.font = '11px JetBrains Mono, monospace';
         ctx.textAlign = 'left';
         const cMarks = [-273, 0, 37, 100, 200];
         cMarks.forEach((mc, idx) => {
           const ty = botY - ((mc + 273) / 473) * colH;
-          ctx.fillText(`${c.ticks[idx]}`, c.x + 18, ty + 3);
+          ctx.beginPath(); ctx.moveTo(c.x + 14, ty); ctx.lineTo(c.x + 19, ty); ctx.stroke();
+          ctx.fillText(`${c.ticks[idx]}`, c.x + 22, ty + 4);
         });
       }
-
-      // Horizontal draggable pointer bar across all 3 columns
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(170, fillY); ctx.lineTo(670, fillY); ctx.stroke();
     }
 
     function drawLinearAndHole(w, h) {
       const m1 = METALS[state.metal1];
       const dT = state.tempC - 20;
-      // Exaggerated visual strain so students clearly see expansion/contraction!
-      const strain = m1.alpha * dT * 42;
+      // Clamped exaggerated visual strain controlled by visualZoom slider!
+      const strain = Math.max(-0.42, Math.min(0.42, m1.alpha * dT * state.visualZoom));
       const baseLen = 360;
       const curLen = baseLen * (1 + strain);
 
@@ -296,21 +310,21 @@ export const thermalExpansionSim = {
       ctx.fillStyle = '#e8eefc';
       ctx.font = 'bold 13px Inter, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(`Dilatação Linear (${m1.name.split(' ')[0]}) — Ampliação visual de ΔL`, bx, by - 14);
+      ctx.fillText(`Dilatação Linear (${m1.name.split(' ')[0]}) — Ampliação visual (${state.visualZoom}×)`, bx, by - 14);
       ctx.fillStyle = dT >= 0 ? '#f87171' : '#38bdf8';
       ctx.font = 'bold 12px JetBrains Mono, monospace';
-      ctx.fillText(`ΔL real = ${(state.L0 * m1.alpha * dT * 1000).toFixed(3)} mm`, bx + curLen + 14, by + 22);
+      ctx.fillText(`ΔL real = ${(state.L0 * m1.alpha * dT * 1000).toFixed(3)} mm`, Math.min(w - 175, bx + curLen + 14), by + 22);
 
       // 2. Bottom: Metal Plate with Central Circular Hole (Hole EXPANDS with the plate!)
-      const pcx = 420, pcy = 335;
-      const plateS = 165 * (1 + strain);
-      const holeR = 46 * (1 + strain);
+      const pcx = 420, pcy = 352;
+      const plateS = 152 * (1 + strain);
+      const holeR = 42 * (1 + strain);
 
       // Ghost original plate & hole
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
       ctx.setLineDash([4, 4]);
-      ctx.strokeRect(pcx - 165 / 2, pcy - 165 / 2, 165, 165);
-      ctx.beginPath(); ctx.arc(pcx, pcy, 46, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeRect(pcx - 152 / 2, pcy - 152 / 2, 152, 152);
+      ctx.beginPath(); ctx.arc(pcx, pcy, 42, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
 
       // Actual plate with cutout hole using evenodd fill
@@ -430,13 +444,29 @@ export const thermalExpansionSim = {
       ctx.textAlign = 'left';
       ctx.fillText('Densidade da Água ρ(T) — Arraste a curva!', gx + 14, gy + 26);
 
-      const axX = 80, axY = gy + gh - 42, plotW = 335, plotH = gh - 92;
+      const axX = 104, axY = gy + gh - 42, plotW = 315, plotH = gh - 92;
       const mapX = (t) => axX + (t / 10) * plotW;
       const mapY = (rho) => axY - ((rho - 999.65) / 0.42) * plotH;
 
       // Highlight anomalous 0..4°C region
       ctx.fillStyle = 'rgba(56, 189, 248, 0.10)';
       ctx.fillRect(axX, gy + 45, mapX(4) - axX, axY - (gy + 45));
+
+      // Numeric Y-axis grid & labels (999.7..1000.0 kg/m^3)
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      for (const rv of [999.7, 999.8, 999.9, 1000.0]) {
+        const ry = mapY(rv);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(axX, ry); ctx.lineTo(axX + plotW, ry); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(rv.toFixed(1).replace('.', ','), axX - 6, ry + 4);
+      }
+      ctx.fillStyle = '#cbd5e1';
+      ctx.textAlign = 'left';
+      ctx.fillText('ρ (kg/m³)', axX + 4, gy + 42);
 
       ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1.5;
@@ -459,19 +489,18 @@ export const thermalExpansionSim = {
       ctx.beginPath(); ctx.moveTo(mapX(4), mapY(1000)); ctx.lineTo(mapX(4), axY); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText('Máx. ρ em 4 °C', mapX(4), mapY(1000) - 10);
 
-      // Draggable point
+      // Draggable point with touch-friendly drawHandle
       const cx = mapX(state.waterT), cy = mapY(waterDensity(state.waterT));
-      ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(cx, cy, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawHandle(ctx, cx, cy, state.dragging === 'waterGraph', '#fbbf24', 8);
 
       for (let t = 0; t <= 10; t += 2) {
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
-        ctx.fillText(`${t}°C`, mapX(t), axY + 16);
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.fillText(`${t}°C`, mapX(t), axY + 18);
       }
 
       // Right: Vertical Cross-Section of Freezing Lake preserving aquatic life!

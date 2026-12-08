@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow } from '../ui.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawHandle } from '../ui.js';
 import { createCamera3D, drawSphere3D } from '../engine3d.js';
 
 export const gravity3dSim = {
@@ -20,6 +20,8 @@ export const gravity3dSim = {
       trail: [],
       showVectors: true,
       showKeplerAreas: true,
+      showGrid: true,
+      simSpeed: 1.0,
       sectors: [],   // alternating equal-dt swept polygons!
       sectorIdx: 0,
       sectorTimer: 0,
@@ -51,7 +53,7 @@ export const gravity3dSim = {
       focal: 760,
       canDrag: (mx, my) => {
         const { pScr, vScr } = getHandles();
-        return Math.hypot(mx - pScr.sx, my - pScr.sy) > 22 && Math.hypot(mx - vScr.sx, my - vScr.sy) > 20;
+        return Math.hypot(mx - pScr.sx, my - pScr.sy) > 26 && Math.hypot(mx - vScr.sx, my - vScr.sy) > 26;
       },
     });
 
@@ -109,10 +111,22 @@ export const gravity3dSim = {
       onChange: (v) => resetOrbit(v),
     });
 
+    addSlider(controlsEl, {
+      label: 'Velocidade da Simulação',
+      min: 0.5, max: 3.0, step: 0.25, value: state.simSpeed, unit: '×',
+      onChange: (v) => { state.simSpeed = v; },
+    });
+
     addCheckbox(controlsEl, {
       label: '2ª Lei de Kepler (Áreas iguais em Δt)',
       checked: state.showKeplerAreas,
       onChange: (v) => { state.showKeplerAreas = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Mostrar grade polar 3D',
+      checked: state.showGrid,
+      onChange: (v) => { state.showGrid = v; },
     });
 
     addCheckbox(controlsEl, {
@@ -148,10 +162,10 @@ export const gravity3dSim = {
       const my = (e.clientY - rect.top) * (canvas.height / rect.height);
       const { pScr, vScr } = getHandles();
 
-      if (Math.hypot(mx - vScr.sx, my - vScr.sy) < 22) {
+      if (Math.hypot(mx - vScr.sx, my - vScr.sy) < 26) {
         state.dragging = 'vel';
         state.playing = false;
-      } else if (Math.hypot(mx - pScr.sx, my - pScr.sy) < 24) {
+      } else if (Math.hypot(mx - pScr.sx, my - pScr.sy) < 26) {
         state.dragging = 'planet';
         state.playing = false;
       }
@@ -225,8 +239,9 @@ export const gravity3dSim = {
 
       if (state.playing && !state.dragging && !state.crashed) {
         // Velocity Verlet Integration (exact symplectic energy conservation!)
+        const effDt = dt * state.simSpeed;
         const sub = 12;
-        const hDt = dt / sub;
+        const hDt = effDt / sub;
         for (let i = 0; i < sub; i++) {
           const a1 = accelAt(state.pos.x, state.pos.z);
           state.pos.x += state.vel.x * hDt + 0.5 * a1.ax * hDt * hDt;
@@ -246,7 +261,7 @@ export const gravity3dSim = {
         if (state.trail.length > 750) state.trail.shift();
 
         // Kepler's 2nd Law: equal-dt swept area sectors!
-        state.sectorTimer += dt;
+        state.sectorTimer += effDt;
         state.curSector.push({ ...state.pos });
         if (state.sectorTimer >= 0.42) {
           state.sectors.push({ pts: [...state.curSector], alt: state.sectorIdx++ % 2 });
@@ -300,18 +315,20 @@ export const gravity3dSim = {
         ctx.fill();
       }
 
-      // 3D Polar Orbital Grid on plane y = 0
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-      ctx.lineWidth = 1;
-      for (const rad of [80, 145, 215, 290]) {
-        ctx.beginPath();
-        for (let k = 0; k <= 48; k++) {
-          const a = (k / 48) * Math.PI * 2;
-          const p = cam.project(Math.cos(a) * rad, 0, Math.sin(a) * rad, cx, cy, 1);
-          if (k === 0) ctx.moveTo(p.sx, p.sy);
-          else ctx.lineTo(p.sx, p.sy);
+      // 3D Polar Orbital Grid on plane y = 0 (toggleable)
+      if (state.showGrid) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.lineWidth = 1;
+        for (const rad of [80, 145, 215, 290]) {
+          ctx.beginPath();
+          for (let k = 0; k <= 48; k++) {
+            const a = (k / 48) * Math.PI * 2;
+            const p = cam.project(Math.cos(a) * rad, 0, Math.sin(a) * rad, cx, cy, 1);
+            if (k === 0) ctx.moveTo(p.sx, p.sy);
+            else ctx.lineTo(p.sx, p.sy);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
       }
 
       // 2nd Law of Kepler: Equal-time Swept Sectors!
@@ -344,6 +361,36 @@ export const gravity3dSim = {
         ctx.stroke();
       }
 
+      // Analytical Perihelion & Aphelion 3D markers for elliptical orbits (0.05 <= e < 0.99)
+      const GM = getGM();
+      const rNow = Math.hypot(state.pos.x, state.pos.z);
+      const vNow2 = state.vel.x * state.vel.x + state.vel.z * state.vel.z;
+      const epsNow = 0.5 * vNow2 - GM / Math.max(1, rNow);
+      if (epsNow < -1e-3 && !state.crashed) {
+        const rvDot = state.pos.x * state.vel.x + state.pos.z * state.vel.z;
+        const ex = ((vNow2 - GM / rNow) * state.pos.x - rvDot * state.vel.x) / GM;
+        const ez = ((vNow2 - GM / rNow) * state.pos.z - rvDot * state.vel.z) / GM;
+        const eMag = Math.hypot(ex, ez);
+        if (eMag >= 0.05 && eMag < 0.99) {
+          const aSemi = -GM / (2 * epsNow);
+          const ux = ex / eMag, uz = ez / eMag;
+          const rPeri = aSemi * (1 - eMag);
+          const rAph = aSemi * (1 + eMag);
+          const periP = cam.project(ux * rPeri, 0, uz * rPeri, cx, cy, 1);
+          const aphP = cam.project(-ux * rAph, 0, -uz * rAph, cx, cy, 1);
+          const drawApsis = (pt, col, lbl) => {
+            if (pt.sx < 14 || pt.sx > w - 14 || pt.sy < 20 || pt.sy > h - 14) return;
+            ctx.fillStyle = col;
+            ctx.beginPath(); ctx.arc(pt.sx, pt.sy, 4.5, 0, Math.PI * 2); ctx.fill();
+            ctx.font = 'bold 11px JetBrains Mono, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(lbl, pt.sx, pt.sy - 10);
+          };
+          drawApsis(periP, '#fbbf24', 'Periélio');
+          drawApsis(aphP, '#a78bfa', 'Afélio');
+        }
+      }
+
       // Depth-sort Sun & Planet cleanly
       const { pScr, vScr } = getHandles();
       const bodies = [
@@ -365,15 +412,9 @@ export const gravity3dSim = {
           z: pScr.z,
           draw: () => {
             if (state.showVectors) {
-              // Velocity vector v (green) + draggable slingshot handle
+              // Velocity vector v (green) + touch-friendly draggable slingshot handle
               drawArrow(ctx, pScr.sx, pScr.sy, vScr.sx, vScr.sy, '#34d399', 2.5);
-              ctx.fillStyle = '#34d399';
-              ctx.strokeStyle = '#ffffff';
-              ctx.lineWidth = 1.5;
-              ctx.beginPath();
-              ctx.arc(vScr.sx, vScr.sy, 5.5, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
+              drawHandle(ctx, vScr.sx, vScr.sy, state.dragging === 'vel', '#34d399', 8);
 
               // Gravitational Force Fg toward Sun (red)
               const dx = sunP.sx - pScr.sx, dy = sunP.sy - pScr.sy;

@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 const CONDITIONS = {
   normal: {
@@ -209,10 +209,10 @@ export const humanEyeSim = {
       ctx.stroke();
 
       ctx.fillStyle = isConv ? '#34d399' : '#38bdf8';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(isConv ? 'Convergente (+)' : 'Divergente (−)', glassesX, eyeCy - hHalf - 10);
-      ctx.fillText(`${state.lensDi > 0 ? '+' : ''}${state.lensDi.toFixed(2)} di`, glassesX, eyeCy + hHalf + 16);
+      ctx.fillText(`${state.lensDi > 0 ? '+' : ''}${state.lensDi.toFixed(2)} di`, glassesX, eyeCy + hHalf + 18);
       ctx.restore();
     }
 
@@ -265,13 +265,29 @@ export const humanEyeSim = {
       ctx.fill();
       ctx.stroke();
 
-      // Labels for anatomical parts
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      // Complete anatomical labels with subtle leader lines (clear of Snellen card at x=648)
+      ctx.save();
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Cristalino', eyeLensX, eyeCy - 95);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 1;
+      // Cristalino (top)
+      ctx.beginPath(); ctx.moveTo(eyeLensX, eyeCy - 38); ctx.lineTo(eyeLensX, eyeCy - 88); ctx.stroke();
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillText('Cristalino', eyeLensX, eyeCy - 94);
+      // Retina (top-right)
+      ctx.beginPath(); ctx.moveTo(s.retinaX - 8, eyeCy - 30); ctx.lineTo(s.retinaX - 10, eyeCy - 88); ctx.stroke();
       ctx.fillStyle = '#fb923c';
-      ctx.fillText('Retina', s.retinaX - 12, eyeCy - 95);
+      ctx.fillText('Retina', s.retinaX - 10, eyeCy - 94);
+      // Córnea (bottom-left)
+      ctx.beginPath(); ctx.moveTo(eyeLensX - 36, eyeCy + 34); ctx.lineTo(eyeLensX - 42, eyeCy + 90); ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText('Córnea', eyeLensX - 42, eyeCy + 104);
+      // Nervo Óptico (bottom-right, below nerve exit)
+      ctx.fillStyle = '#fde68a';
+      ctx.textAlign = 'center';
+      ctx.fillText('Nervo Óptico', Math.min(596, s.retinaX + 6), eyeCy + 54);
+      ctx.restore();
     }
 
     function drawPatientVisionSnellen(s) {
@@ -322,16 +338,15 @@ export const humanEyeSim = {
       drawAnatomicalEye(s);
       drawGlassesLens();
 
-      // Draggable Luminous Object Point (Left)
-      ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(ox, eyeCy, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Draggable Luminous Object Point (Left) with touch-friendly drawHandle
+      drawHandle(ctx, ox, eyeCy, state.draggingObj, '#fbbf24', 9.5);
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(state.objDistNorm > 0.92 ? 'Objeto (∞)' : 'Objeto', ox, eyeCy - 18);
+      ctx.fillText(state.objDistNorm > 0.92 ? 'Objeto (∞)' : 'Objeto', ox, eyeCy - 20);
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px Inter, sans-serif';
-      ctx.fillText('↔ Arraste', ox, eyeCy + 26);
+      ctx.font = '11px Inter, sans-serif';
+      ctx.fillText('↔ Arraste', ox, eyeCy + 28);
 
       // Trace 3 Luminous Rays: Object -> Glasses (if present) -> Crystalline Lens -> Focus Point!
       const rayOffsets = [-24, 0, +24];

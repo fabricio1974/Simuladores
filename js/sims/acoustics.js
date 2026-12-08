@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 export const acousticsSim = {
   id: 'acoustics',
@@ -23,6 +23,7 @@ export const acousticsSim = {
       tubeType: 'open', // 'open' | 'closed'
       tubeL: 0.85,      // meters (0.4..1.6 m)
       tubeN: 1,         // harmonic index (open: 1..5, closed: 1,3,5,7)
+      showPressure: false,
       airDots: [],
       // Mode 3: Beats
       f1: 220,          // Hz
@@ -30,6 +31,7 @@ export const acousticsSim = {
       // Shared
       playing: true,
       soundOn: false,
+      audioVol: 6,      // % (1..15)
       audioCtx: null,
       osc1: null,
       osc2: null,
@@ -61,7 +63,7 @@ export const acousticsSim = {
       stopAudio();
       const ac = new AC();
       const gain = ac.createGain();
-      gain.gain.value = 0.065; // gentle classroom volume!
+      gain.gain.value = state.audioVol / 100; // classroom-safe configurable volume!
       gain.connect(ac.destination);
 
       const o1 = ac.createOscillator();
@@ -151,6 +153,12 @@ export const acousticsSim = {
       onChange: (v) => { state.tubeL = v; },
     });
 
+    addCheckbox(controlsEl, {
+      label: 'Onda de Pressão (defasada 90°)',
+      checked: state.showPressure,
+      onChange: (v) => { state.showPressure = v; },
+    });
+
     addSlider(controlsEl, {
       label: 'Frequência f₁ (Batimentos)',
       min: 180, max: 320, step: 1, value: state.f1, unit: ' Hz',
@@ -161,6 +169,12 @@ export const acousticsSim = {
       label: 'Frequência f₂ (Batimentos)',
       min: 180, max: 320, step: 1, value: state.f2, unit: ' Hz',
       onChange: (v) => { state.f2 = v; },
+    });
+
+    addSlider(controlsEl, {
+      label: 'Volume (Web Audio)',
+      min: 1, max: 15, step: 1, value: state.audioVol, unit: '%',
+      onChange: (v) => { state.audioVol = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -241,7 +255,7 @@ export const acousticsSim = {
       // Sync live Web Audio frequencies when unmuted (and mute smoothly while paused!)
       if (state.soundOn && state.osc1 && state.osc2 && state.audioCtx && state.gainNode) {
         const now = state.audioCtx.currentTime;
-        state.gainNode.gain.setTargetAtTime(state.playing ? 0.065 : 0, now, 0.03);
+        state.gainNode.gain.setTargetAtTime(state.playing ? state.audioVol / 100 : 0, now, 0.03);
         if (state.mode === 'doppler') {
           const { fObs } = computeDopplerFreq();
           const fSafe = Number.isFinite(fObs) ? Math.max(100, Math.min(1400, fObs)) : 1200;
@@ -340,8 +354,8 @@ export const acousticsSim = {
       ctx.textBaseline = 'alphabetic';
 
       ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
-      ctx.fillText('Observador (arraste)', state.obs.x, state.obs.y + 34);
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.fillText('Observador (arraste)', state.obs.x, Math.min(h - 14, state.obs.y + 34));
 
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 13px Inter, sans-serif';
@@ -376,13 +390,12 @@ export const acousticsSim = {
       }
       ctx.stroke();
 
-      // Draggable right mouth handle to stretch length L!
+      // Draggable right mouth handle to stretch length L (drawHandle)!
+      drawHandle(ctx, x1, cy, state.dragging === 'tubeL', '#fbbf24', 8.5);
       ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(x1 - 4, cy - tubeH / 2 - 10, 8, 12);
-      ctx.fillRect(x1 - 4, cy + tubeH / 2 - 2, 8, 12);
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('↔ Arraste L', x1, cy - tubeH / 2 - 16);
+      ctx.fillText('↔ Arraste L', x1, cy - tubeH / 2 - 14);
 
       // Displacement wave shape function u(f) for f in [0..1]
       const dispAmp = (f) => (isOpen ? Math.cos(n * Math.PI * f) : Math.sin((n * Math.PI * f) / 2));
@@ -409,6 +422,31 @@ export const acousticsSim = {
           else ctx.lineTo(px, py);
         }
         ctx.stroke();
+      }
+
+      // Optional 90-degree phase-shifted Pressure Standing Wave envelope!
+      if (state.showPressure) {
+        const pressAmp = (f) => (isOpen ? Math.sin(n * Math.PI * f) : Math.cos((n * Math.PI * f) / 2));
+        ctx.save();
+        ctx.strokeStyle = '#f97316';
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2.2;
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          for (let i = 0; i <= 120; i++) {
+            const f = i / 120;
+            const px = x0 + f * lenPx;
+            const py = cy + sgn * pressAmp(f) * (tubeH * 0.42) * osc;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+        ctx.fillStyle = '#f97316';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('-- Pressão (90°)', x0, cy - tubeH / 2 - 14);
       }
 
       // Node (N) and Antinode (V) labels below tube

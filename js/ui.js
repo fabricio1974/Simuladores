@@ -181,3 +181,22 @@ export function drawGrid(ctx, w, h, step = 40) {
   }
   ctx.restore();
 }
+
+export function drawHandle(ctx, x, y, active = false, color = '#fbbf24', r = 8) {
+  ctx.save();
+  ctx.globalAlpha = active ? 0.35 : 0.22;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r + (active ? 8 : 5), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, active ? r + 1.5 : r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}

@@ -17,6 +17,8 @@ export const mhsSim = {
       L: 1.4,         // m
       g: 9.8,         // m/s^2
       damping: 0.0,   // b (0..1.5)
+      timeScale: 1.0,
+      simT: 0,
       // Spring dynamic RK4 state (meters)
       x0: 1.05,
       xS: 1.05,
@@ -44,6 +46,7 @@ export const mhsSim = {
       state.phaseMCU = state.x0 >= 0 ? 0 : Math.PI;
       state.theta = state.theta0;
       state.omegaP = 0;
+      state.simT = 0;
       state.history = [];
       state.playing = true;
       pauseBtn.textContent = 'Pausar';
@@ -117,6 +120,18 @@ export const mhsSim = {
       onChange: (v) => { state.damping = v; },
     });
 
+    addButtonGroup(controlsEl, {
+      label: 'Velocidade (Câmera Lenta)',
+      columns: 3,
+      value: '1',
+      options: [
+        { value: '0.25', label: '0,25×' },
+        { value: '0.5', label: '0,5×' },
+        { value: '1', label: '1× Real' },
+      ],
+      onChange: (v) => { state.timeScale = parseFloat(v); },
+    });
+
     addCheckbox(controlsEl, {
       label: 'Mostrar projeção MCU (Massa-Mola)',
       checked: state.showMCU,
@@ -172,12 +187,14 @@ export const mhsSim = {
         state.x0 = state.xS;
         state.vS = 0;
         state.phaseMCU = state.xS >= 0 ? 0 : Math.PI;
+        state.simT = 0;
         state.history = [];
       } else {
         const ang = Math.atan2(mx - pivotX, Math.max(20, my - pivotY));
         state.theta = Math.max(-1.05, Math.min(1.05, ang));
         state.theta0 = state.theta;
         state.omegaP = 0;
+        state.simT = 0;
         state.history = [];
       }
     };
@@ -201,17 +218,19 @@ export const mhsSim = {
 
     function update(dt) {
       const bEff = state.damping * 2.4;
+      const effDt = dt * state.timeScale;
       if (state.mode === 'spring') {
         const omega0 = Math.sqrt(state.k / state.mass);
         const accFn = (x, v) => -(state.k / state.mass) * x - (bEff / state.mass) * v;
         if (state.playing && !state.dragging) {
-          const sub = 6, hDt = dt / sub;
+          const sub = 6, hDt = effDt / sub;
           for (let i = 0; i < sub; i++) {
             const nxt = rk4Step(state.xS, state.vS, hDt, accFn);
             state.xS = nxt.x;
             state.vS = nxt.v;
           }
-          state.phaseMCU += omega0 * dt;
+          state.phaseMCU += omega0 * effDt;
+          state.simT += effDt;
         }
         const aNow = accFn(state.xS, state.vS);
         const T = (2 * Math.PI) / omega0;
@@ -219,6 +238,7 @@ export const mhsSim = {
 
         if (state.playing && !state.dragging) {
           state.history.push({
+            t: state.simT,
             x: state.xS / aRef,
             v: state.vS / (aRef * omega0),
             a: aNow / (aRef * omega0 * omega0),
@@ -239,12 +259,13 @@ export const mhsSim = {
         const omega0 = Math.sqrt(state.g / state.L);
         const accFn = (th, w) => -(state.g / state.L) * Math.sin(th) - (bEff / state.mass) * w;
         if (state.playing && !state.dragging) {
-          const sub = 6, hDt = dt / sub;
+          const sub = 6, hDt = effDt / sub;
           for (let i = 0; i < sub; i++) {
             const nxt = rk4Step(state.theta, state.omegaP, hDt, accFn);
             state.theta = nxt.x;
             state.omegaP = nxt.v;
           }
+          state.simT += effDt;
         }
         const T = 2 * Math.PI * Math.sqrt(state.L / state.g);
         const thMax = Math.max(0.1, Math.abs(state.theta0));
@@ -252,6 +273,7 @@ export const mhsSim = {
 
         if (state.playing && !state.dragging) {
           state.history.push({
+            t: state.simT,
             x: state.theta / thMax,
             v: state.omegaP / (thMax * omega0),
             a: alpha / (thMax * omega0 * omega0),
@@ -390,9 +412,23 @@ export const mhsSim = {
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(ox, oy, ow, oh, 10); ctx.fill(); ctx.stroke();
 
-      const midY = oy + oh / 2 + 6;
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-      ctx.beginPath(); ctx.moveTo(ox + 10, midY); ctx.lineTo(ox + ow - 10, midY); ctx.stroke();
+      const midY = oy + oh / 2 + 8;
+      const ampH = oh * 0.35;
+      const plotX0 = ox + 32;
+      const plotW = ow - 44;
+
+      // Guides & labels for +A, 0, -A
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      for (const [val, lbl] of [[1, '+A'], [0, '0'], [-1, '−A']]) {
+        const gy = midY - val * ampH;
+        ctx.strokeStyle = val === 0 ? 'rgba(148, 163, 184, 0.28)' : 'rgba(148, 163, 184, 0.14)';
+        ctx.setLineDash(val === 0 ? [] : [4, 4]);
+        ctx.beginPath(); ctx.moveTo(plotX0, gy); ctx.lineTo(plotX0 + plotW, gy); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(lbl, plotX0 - 5, gy + 4);
+      }
 
       const plotCurve = (key, color, width) => {
         if (state.history.length < 2) return;
@@ -400,13 +436,34 @@ export const mhsSim = {
         ctx.lineWidth = width;
         ctx.beginPath();
         state.history.forEach((pt, idx) => {
-          const px = ox + 12 + (idx / 220) * (ow - 24);
-          const py = midY - Math.max(-1.1, Math.min(1.1, pt[key])) * (oh * 0.36);
+          const px = plotX0 + (idx / 220) * plotW;
+          const py = midY - Math.max(-1.1, Math.min(1.1, pt[key])) * ampH;
           if (idx === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         });
         ctx.stroke();
       };
+
+      // Exponential damping envelope +-exp(-bEff*t / 2m) when b > 0!
+      if (state.damping > 0 && state.history.length > 2) {
+        const bEff = state.damping * 2.4;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.6;
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          state.history.forEach((pt, idx) => {
+            const env = Math.exp(-(bEff * (pt.t || 0)) / (2 * state.mass));
+            const px = plotX0 + (idx / 220) * plotW;
+            const py = midY - sgn * env * ampH;
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       if (state.showVA) {
         plotCurve('a', 'rgba(248, 113, 113, 0.78)', 1.8);
@@ -414,12 +471,15 @@ export const mhsSim = {
       }
       plotCurve('x', '#38bdf8', 2.6);
 
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#38bdf8'; ctx.fillText('— x(t) Posição', ox + 14, oy + 20);
+      ctx.fillStyle = '#38bdf8'; ctx.fillText('— x(t)', ox + 14, oy + 20);
       if (state.showVA) {
-        ctx.fillStyle = '#34d399'; ctx.fillText('— v(t) (+90°)', ox + 122, oy + 20);
-        ctx.fillStyle = '#f87171'; ctx.fillText('— a(t) (+180°)', ox + 228, oy + 20);
+        ctx.fillStyle = '#34d399'; ctx.fillText('— v(t)', ox + 78, oy + 20);
+        ctx.fillStyle = '#f87171'; ctx.fillText('— a(t)', ox + 142, oy + 20);
+      }
+      if (state.damping > 0) {
+        ctx.fillStyle = '#fbbf24'; ctx.fillText('-- e^(-bt/2m)', ox + 210, oy + 20);
       }
 
       // Real Mechanical Energy Bars (showing decay when damping b > 0!)

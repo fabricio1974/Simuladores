@@ -1,5 +1,5 @@
 import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
-import { createCamera3D, drawSphere3D } from '../engine3d.js';
+import { createCamera3D, drawSphere3D, depthAlpha } from '../engine3d.js';
 
 export const electrostatics3dSim = {
   id: 'electrostatics-3d',
@@ -30,6 +30,7 @@ export const electrostatics3dSim = {
       extField: 6, // 0 to 10
       lightningTimer: 0,
       showFieldArrows: true,
+      autoSpin: true,
       cageCharges: [],
       t: 0,
     };
@@ -133,6 +134,12 @@ export const electrostatics3dSim = {
       onChange: (v) => { state.showFieldArrows = v; },
     });
 
+    addCheckbox(controlsEl, {
+      label: 'Auto-rotação 3D',
+      checked: state.autoSpin,
+      onChange: (v) => { state.autoSpin = v; },
+    });
+
     addFormulaBox(controlsEl, [
       'Q = n · e   (e = 1,6×10⁻¹⁹ C)',
       'Indução: aproxime bastão → clique Fio Terra → desconecte Fio Terra → afaste bastão!',
@@ -225,7 +232,7 @@ export const electrostatics3dSim = {
     function update(dt) {
       state.t += dt;
       if (state.mode === 'faraday') {
-        cam.update(dt, true);
+        cam.update(dt, state.autoSpin);
         if (state.lightningTimer > 0) state.lightningTimer = Math.max(0, state.lightningTimer - dt);
 
         const shieldEff = state.cageMaterial === 'metal' ? 100 : 0;
@@ -489,36 +496,45 @@ export const electrostatics3dSim = {
         }
       }
 
-      // Draw 3D wireframe latitude/longitude rings of Faraday Cage
-      ctx.strokeStyle = isMetal ? 'rgba(148, 163, 184, 0.42)' : 'rgba(56, 189, 248, 0.32)';
-      ctx.lineWidth = isMetal ? 2.2 : 1.8;
+      // Draw 3D wireframe latitude/longitude rings split into back (z < 0) and front (z >= 0) with depthAlpha!
+      const cageSegs = [];
       for (let lat = -60; lat <= 60; lat += 30) {
         const radLat = (lat * Math.PI) / 180;
         const r = Math.cos(radLat) * cageR;
         const y = Math.sin(radLat) * cageR;
-        ctx.beginPath();
+        let prev = null;
         for (let k = 0; k <= 36; k++) {
           const a = (k / 36) * Math.PI * 2;
           const p = cam.project(Math.cos(a) * r, y, Math.sin(a) * r, cx, cy, 1);
-          if (k === 0) ctx.moveTo(p.sx, p.sy);
-          else ctx.lineTo(p.sx, p.sy);
+          if (prev) cageSegs.push({ p0: prev, p1: p, z: (prev.z + p.z) * 0.5 });
+          prev = p;
         }
-        ctx.stroke();
       }
       for (let lon = 0; lon < 180; lon += 30) {
         const radLon = (lon * Math.PI) / 180;
-        ctx.beginPath();
+        let prev = null;
         for (let k = 0; k <= 36; k++) {
           const a = (k / 36) * Math.PI * 2;
-          const x = Math.cos(a) * Math.cos(radLon) * cageR;
-          const y = Math.sin(a) * cageR;
-          const z = Math.cos(a) * Math.sin(radLon) * cageR;
-          const p = cam.project(x, y, z, cx, cy, 1);
-          if (k === 0) ctx.moveTo(p.sx, p.sy);
-          else ctx.lineTo(p.sx, p.sy);
+          const p = cam.project(Math.cos(a) * Math.cos(radLon) * cageR, Math.sin(a) * cageR, Math.cos(a) * Math.sin(radLon) * cageR, cx, cy, 1);
+          if (prev) cageSegs.push({ p0: prev, p1: p, z: (prev.z + p.z) * 0.5 });
+          prev = p;
         }
-        ctx.stroke();
       }
+      const drawCageHalf = (front) => {
+        ctx.lineWidth = isMetal ? 2.2 : 1.8;
+        const rgb = isMetal ? '148, 163, 184' : '56, 189, 248';
+        for (const s of cageSegs) {
+          if (front ? s.z < 0 : s.z >= 0) continue;
+          const a = depthAlpha(s.z, cageR, 0.14, 0.72);
+          ctx.strokeStyle = `rgba(${rgb}, ${a.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.moveTo(s.p0.sx, s.p0.sy);
+          ctx.lineTo(s.p1.sx, s.p1.sy);
+          ctx.stroke();
+        }
+      };
+
+      drawCageHalf(false);
 
       // Central Protected Smartphone / Sensor inside the 3D cage
       const danger = !isMetal && (state.extField > 2 || state.lightningTimer > 0);
@@ -533,8 +549,10 @@ export const electrostatics3dSim = {
       ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(danger ? 'ALERTA!' : 'E_int = 0', cx, cy - 4);
-      ctx.font = '10px Inter, sans-serif';
+      ctx.font = '11px Inter, sans-serif';
       ctx.fillText(danger ? 'Danificado' : 'Protegido', cx, cy + 14);
+
+      drawCageHalf(true);
 
       // 3D Surface Charges on Cage:
       // In Metal, negative electrons drift toward -X (against E_ext) and positive charges accumulate at +X!

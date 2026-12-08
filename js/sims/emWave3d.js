@@ -26,6 +26,7 @@ export const emWave3dSim = {
       usePolarizer: true,
       polAngle: 45, // degrees (0..180)
       showB: true,
+      envelopesOnly: false,
       playing: true,
       t: 0,
       draggingBar: false,
@@ -89,6 +90,12 @@ export const emWave3dSim = {
       label: 'Mostrar Campo Magnético B (ciano)',
       checked: state.showB,
       onChange: (v) => { state.showB = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Mostrar apenas envoltórias (sem setas)',
+      checked: state.envelopesOnly,
+      onChange: (v) => { state.envelopesOnly = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -218,7 +225,10 @@ export const emWave3dSim = {
       drawArrow(ctx, ax1.sx, ax1.sy, ax2.sx, ax2.sy, 'rgba(148, 163, 184, 0.55)', 2);
       ctx.fillStyle = '#94a3b8';
       ctx.font = 'bold 12px JetBrains Mono, monospace';
-      ctx.fillText('c (propagação)', ax2.sx - 35, ax2.sy - 10);
+      ctx.textAlign = 'left';
+      const lblX = Math.max(14, Math.min(w - 118, ax2.sx - 35));
+      const lblY = Math.max(46, Math.min(barRect.y - 12, ax2.sy - 10));
+      ctx.fillText('c (propagação)', lblX, lblY);
 
       // Compute E and B field vector at any x along [-265, 265]
       const sampleField = (x) => {
@@ -252,17 +262,19 @@ export const emWave3dSim = {
         }
 
         // Periodic field arrows
-        for (let x = xMin; x <= xMax; x += 18) {
-          const f = sampleField(x);
-          const base = cam.project(x, 0, 0, cx, cy, 1);
-          const eTip = cam.project(x, -f.ey, f.ez, cx, cy, 1);
-          if (Math.hypot(eTip.sx - base.sx, eTip.sy - base.sy) > 3) {
-            drawArrow(ctx, base.sx, base.sy, eTip.sx, eTip.sy, band.col, 1.7);
-          }
-          if (state.showB) {
-            const bTip = cam.project(x, -f.by, f.bz, cx, cy, 1);
-            if (Math.hypot(bTip.sx - base.sx, bTip.sy - base.sy) > 3) {
-              drawArrow(ctx, base.sx, base.sy, bTip.sx, bTip.sy, 'rgba(56, 189, 248, 0.72)', 1.5);
+        if (!state.envelopesOnly) {
+          for (let x = xMin; x <= xMax; x += 18) {
+            const f = sampleField(x);
+            const base = cam.project(x, 0, 0, cx, cy, 1);
+            const eTip = cam.project(x, -f.ey, f.ez, cx, cy, 1);
+            if (Math.hypot(eTip.sx - base.sx, eTip.sy - base.sy) > 3) {
+              drawArrow(ctx, base.sx, base.sy, eTip.sx, eTip.sy, band.col, 1.7);
+            }
+            if (state.showB) {
+              const bTip = cam.project(x, -f.by, f.bz, cx, cy, 1);
+              if (Math.hypot(bTip.sx - base.sx, bTip.sy - base.sy) > 3) {
+                drawArrow(ctx, base.sx, base.sy, bTip.sx, bTip.sy, 'rgba(56, 189, 248, 0.72)', 1.5);
+              }
             }
           }
         }
@@ -283,10 +295,19 @@ export const emWave3dSim = {
         }
       };
 
-      // Draw incoming half -> Polarizer Plate -> outgoing half cleanly
-      drawWaveSegment(-264, -2);
-      if (state.usePolarizer) drawPolarizerPlate(cx, cy, polRad);
-      drawWaveSegment(2, 264);
+      // 360° Painter's algorithm z-sorting of incoming wave, polarizer plate, and outgoing wave
+      const renderBlocks = [
+        { z: cam.project(-130, 0, 0, cx, cy, 1).z, draw: () => drawWaveSegment(-264, -2) },
+        { z: cam.project(130, 0, 0, cx, cy, 1).z, draw: () => drawWaveSegment(2, 264) },
+      ];
+      if (state.usePolarizer) {
+        renderBlocks.push({
+          z: cam.project(0, 0, 0, cx, cy, 1).z,
+          draw: () => drawPolarizerPlate(cx, cy, polRad),
+        });
+      }
+      renderBlocks.sort((a, b) => a.z - b.z);
+      for (const blk of renderBlocks) blk.draw();
 
       // Legend & Title
       ctx.fillStyle = '#e8eefc';

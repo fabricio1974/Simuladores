@@ -1,5 +1,5 @@
 import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
-import { createCamera3D, drawSphere3D } from '../engine3d.js';
+import { createCamera3D, drawSphere3D, depthAlpha } from '../engine3d.js';
 
 const ISOTOPES = {
   I131: { name: 'Iodo-131 (¹³¹I → ¹³¹Xe)', halfLifeLabel: '8,0 dias', emission: 'β⁻', parentCol: '#a855f7', childCol: '#475569', rayCol: '#38bdf8' },
@@ -26,6 +26,7 @@ export const radioactivity3dSim = {
       nuclei: [],
       emitted3D: [],
       history: [],
+      showHalfLifeLines: true,
       // Mode B: Shielding & Deflection
       plates: [
         { id: 'paper', label: 'Papel', x: 265, y: 240, w: 18, h: 170, color: '#e2e8f0', blocks: ['alpha'] },
@@ -118,7 +119,24 @@ export const radioactivity3dSim = {
       pauseBtn.textContent = state.playing ? 'Pausar' : 'Continuar';
     };
 
-    actionsEl.append(resetBtn, stepHalfBtn, pauseBtn);
+    const resetPlates = () => {
+      const defaults = { paper: 265, alum: 370, lead: 485 };
+      for (const pl of state.plates) {
+        pl.x = defaults[pl.id];
+        pl.y = 240;
+      }
+    };
+
+    const resetPlatesBtn = document.createElement('button');
+    resetPlatesBtn.className = 'btn';
+    resetPlatesBtn.textContent = '↺ Resetar Placas';
+    resetPlatesBtn.onclick = () => {
+      state.mode = 'shield';
+      modeGrp.setActive('shield');
+      resetPlates();
+    };
+
+    actionsEl.append(resetBtn, stepHalfBtn, resetPlatesBtn, pauseBtn);
 
     // Controls
     const modeGrp = addButtonGroup(controlsEl, {
@@ -143,6 +161,12 @@ export const radioactivity3dSim = {
       label: 'Velocidade do Tempo',
       min: 0.2, max: 3.0, step: 0.2, value: state.speed, unit: '×',
       onChange: (v) => { state.speed = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Linhas de meia-vida (50%, 25%, 12,5%)',
+      checked: state.showHalfLifeLines,
+      onChange: (v) => { state.showHalfLifeLines = v; },
     });
 
     addCheckbox(controlsEl, {
@@ -326,6 +350,34 @@ export const radioactivity3dSim = {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
+      // Subtle 3D bounding cube wireframe (±88) split into back & front edges
+      const cs = 88;
+      const cubeCorners = [
+        [-cs, -cs, -cs], [cs, -cs, -cs], [cs, cs, -cs], [-cs, cs, -cs],
+        [-cs, -cs, cs],  [cs, -cs, cs],  [cs, cs, cs],  [-cs, cs, cs],
+      ].map(([x, y, z]) => cam.project(x, y, z, cx, cy, 1.0));
+      const cubeEdges = [
+        [0, 1], [1, 2], [2, 3], [3, 0],
+        [4, 5], [5, 6], [6, 7], [7, 4],
+        [0, 4], [1, 5], [2, 6], [3, 7],
+      ];
+      const drawCubeHalf = (front) => {
+        ctx.save();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.2;
+        for (const [i, j] of cubeEdges) {
+          const zMid = (cubeCorners[i].z + cubeCorners[j].z) * 0.5;
+          if (front ? zMid < 0 : zMid >= 0) continue;
+          ctx.globalAlpha = depthAlpha(zMid, 160, 0.12, 0.42);
+          ctx.beginPath();
+          ctx.moveTo(cubeCorners[i].sx, cubeCorners[i].sy);
+          ctx.lineTo(cubeCorners[j].sx, cubeCorners[j].sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+      drawCubeHalf(false);
+
       // Project & depth-sort 125 nuclei + emitted particles
       const drawList = [];
       lastProjectedNuclei = [];
@@ -366,6 +418,7 @@ export const radioactivity3dSim = {
           ctx.restore();
         }
       }
+      drawCubeHalf(true);
 
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 13px Inter, sans-serif';
@@ -390,19 +443,28 @@ export const radioactivity3dSim = {
       const axX = gx + 42, axY = gy + gh - 42;
       const plotW = gw - 62, plotH = gh - 92;
 
-      // Grid & 50% / 25% / 12.5% lines
-      for (const frac of [0.5, 0.25, 0.125]) {
-        const y = axY - frac * plotH;
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(axX, y); ctx.lineTo(axX + plotW, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${Math.round(frac * 100)}%`, axX - 6, y + 3);
+      // Grid & 50% / 25% / 12.5% half-life guide lines (horizontal + vertical)
+      if (state.showHalfLifeLines) {
+        const guides = [
+          { frac: 0.5, t: 1 },
+          { frac: 0.25, t: 2 },
+          { frac: 0.125, t: 3 },
+        ];
+        for (const g of guides) {
+          const y = axY - g.frac * plotH;
+          const x = axX + (g.t / 5) * plotW;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(axX, y); ctx.lineTo(axX + plotW, y);
+          ctx.moveTo(x, axY); ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '11px JetBrains Mono, monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(`${Math.round(g.frac * 100)}%`, axX - 5, y + 4);
+        }
       }
 
       // Axes
@@ -415,9 +477,9 @@ export const radioactivity3dSim = {
       for (let t = 0; t <= 5; t++) {
         const x = axX + (t / 5) * plotW;
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.font = '11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`${t}T½`, x, axY + 16);
+        ctx.fillText(`${t}T½`, x, axY + 17);
       }
 
       // Theoretical dashed curve N0 * (1/2)^t
@@ -449,10 +511,18 @@ export const radioactivity3dSim = {
         ctx.stroke();
       }
 
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#fbbf24'; ctx.fillText('--- Teórica: N₀·(½)^(t/T½)', gx + 48, gy + 56);
-      ctx.fillStyle = iso.parentCol; ctx.fillText('— Amostra 3D (Estocástica)', gx + 48, gy + 72);
+      // Top-right legend card clear of the decay curve
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = '#26335c';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(gx + gw - 196, gy + 44, 184, 42, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fbbf24'; ctx.fillText('--- Teórica: N₀·(½)^(t/T½)', gx + gw - 18, gy + 61);
+      ctx.fillStyle = iso.parentCol; ctx.fillText('— Amostra 3D (Estoc.)', gx + gw - 18, gy + 78);
     }
 
     function drawShieldMode(w, h) {
@@ -503,8 +573,8 @@ export const radioactivity3dSim = {
         ctx.textAlign = 'center';
         ctx.fillText(pl.label, pl.x + pl.w / 2, pl.y - pl.h / 2 - 10);
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '9px JetBrains Mono, monospace';
-        ctx.fillText('(arraste)', pl.x + pl.w / 2, pl.y + pl.h / 2 + 14);
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.fillText('(arraste)', pl.x + pl.w / 2, pl.y + pl.h / 2 + 16);
       }
 
       // Radiation Particles (gamma as EM wave packet, alpha/beta as glowing particles)
@@ -553,14 +623,14 @@ export const radioactivity3dSim = {
       ctx.font = 'bold 18px JetBrains Mono, monospace';
       ctx.fillText(`${Math.round(state.geigerRate * 12)}`, 761, 198);
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.fillText('CPM', 761, 228);
 
       // Beam legend
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#fbbf24'; ctx.fillText('● α (+2e, pesada)', 714, 275);
-      ctx.fillStyle = '#38bdf8'; ctx.fillText('● β⁻ (−e, leve)', 714, 298);
-      ctx.fillStyle = '#c084fc'; ctx.fillText('● γ (0, fóton)', 714, 321);
+      ctx.fillStyle = '#fbbf24'; ctx.fillText('● α (+2e)', 714, 275);
+      ctx.fillStyle = '#38bdf8'; ctx.fillText('● β⁻ (−e)', 714, 298);
+      ctx.fillStyle = '#c084fc'; ctx.fillText('● γ (fóton)', 714, 321);
     }
 
     function draw() {

@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 import { drawSphere3D } from '../engine3d.js';
 
 function lambdaNmToRGB(nm) {
@@ -32,6 +32,7 @@ export const wavesSim = {
       showEnvelope: true,
       // Mode 2: 2D Ripple Tank
       lambda: 56,
+      showNodals: false,
       f1: { x: 260, y: 175 },
       f2: { x: 260, y: 325 },
       probe: { x: 560, y: 250 },
@@ -113,6 +114,12 @@ export const wavesSim = {
       label: 'Mostrar envoltória, Nós (N) e Ventres (V)',
       checked: state.showEnvelope,
       onChange: (v) => { state.showEnvelope = v; },
+    });
+
+    addCheckbox(controlsEl, {
+      label: 'Linhas nodais (Tanque 2D)',
+      checked: state.showNodals,
+      onChange: (v) => { state.showNodals = v; },
     });
 
     addFormulaBox(controlsEl, [
@@ -287,9 +294,16 @@ export const wavesSim = {
           const d1 = Math.hypot(cxReal - state.f1.x, cyReal - state.f1.y);
           const d2 = Math.hypot(cxReal - state.f2.x, cyReal - state.f2.y);
           const norm = ((Math.sin(k * d1 - phase) + Math.sin(k * d2 - phase)) * 0.5 + 1) * 0.5;
-          data[idx++] = Math.round(12 + norm * 52);
-          data[idx++] = Math.round(24 + norm * 165);
-          data[idx++] = Math.round(52 + norm * 195);
+          const isNodal = state.showNodals && Math.abs(((Math.abs(d1 - d2) / state.lambda) % 1) - 0.5) < 0.06;
+          if (isNodal) {
+            data[idx++] = 215;
+            data[idx++] = 68;
+            data[idx++] = 82;
+          } else {
+            data[idx++] = Math.round(12 + norm * 52);
+            data[idx++] = Math.round(24 + norm * 165);
+            data[idx++] = Math.round(52 + norm * 195);
+          }
           data[idx++] = 255;
         }
       }
@@ -323,7 +337,7 @@ export const wavesSim = {
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(cardX, cardY, cardW, cardH, 8); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#e8eefc';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`Δd = ${ddLam.toFixed(2)} λ`, cardX + 10, cardY + 17);
       ctx.fillStyle = badgeCol;
@@ -356,11 +370,8 @@ export const wavesSim = {
       ctx.fillRect(slitX - 4, cy - slitHalfSep + 8, 8, slitHalfSep * 2 - 16);
       ctx.fillRect(slitX - 4, cy + slitHalfSep + 8, 8, h - 48 - (cy + slitHalfSep + 8));
 
-      // Drag handle badge on barrier
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath(); ctx.roundRect(slitX - 18, h - 44, 36, 16, 4); ctx.fill();
-      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 9px JetBrains Mono, monospace'; ctx.textAlign = 'center';
-      ctx.fillText('↔ D', slitX, h - 33);
+      // Drag handle on slit barrier (touch-friendly drawHandle)
+      drawHandle(ctx, slitX, h - 38, state.dragging === 'youngSlit', '#fbbf24', 8);
 
       // Live D distance brace between slit barrier and screen
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
@@ -368,12 +379,12 @@ export const wavesSim = {
       ctx.beginPath();
       ctx.moveTo(slitX + 4, h - 22); ctx.lineTo(screenX - 4, h - 22);
       ctx.stroke();
-      ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 10px JetBrains Mono, monospace';
-      ctx.fillText(`D = ${state.screenDm.toFixed(2)} m`, (slitX + screenX) / 2, h - 8);
+      ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`D = ${state.screenDm.toFixed(2)} m`, (slitX + screenX) / 2, h - 7);
 
-      ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 10px JetBrains Mono, monospace'; ctx.textAlign = 'right';
-      ctx.fillText('S₁', slitX - 10, cy - slitHalfSep + 3);
-      ctx.fillText('S₂', slitX - 10, cy + slitHalfSep + 3);
+      ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'right';
+      ctx.fillText('S₁', slitX - 10, cy - slitHalfSep + 4);
+      ctx.fillText('S₂', slitX - 10, cy + slitHalfSep + 4);
 
       // Animated Huygens Circular Wavefronts radiating from S1 and S2!
       const waveStep = 24 + (state.lightNm - 380) * 0.04;
@@ -428,13 +439,12 @@ export const wavesSim = {
 
       ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(screenX - 8, py); ctx.lineTo(curveBaseX + curveMaxW + 6, py); ctx.stroke();
-      ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(screenX + 17, py, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawHandle(ctx, screenX + 17, py, state.dragging === 'youngProbe', '#fbbf24', 8);
 
       ctx.fillStyle = '#e8eefc'; ctx.font = '600 13px Inter, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(`Fenda Dupla de Young (D = ${state.screenDm.toFixed(2)} m • Δy = ${dyMm.toFixed(2)} mm) — Arraste as fendas (D) ou a sonda!`, w / 2, 28);
-      ctx.fillStyle = '#94a3b8'; ctx.font = '10px JetBrains Mono, monospace';
-      ctx.fillText('Curva I(y) = I₀·cos²(πdy/λD)', curveBaseX + 82, h - 22);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillText('Curva I(y) = I₀·cos²(πdy/λD)', curveBaseX + 82, h - 20);
     }
 
     function draw() {

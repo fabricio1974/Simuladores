@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
 
 const STAGE_NAMES_ENGINE = [
   'A→B: Expansão Isotérmica (absorve Q_Q)',
@@ -32,6 +32,8 @@ export const heatEngineSim = {
       playing: true,
       cycleU: 0,      // 0..4 continuous cycle parameter (0..1 AB, 1..2 BC, 2..3 CD, 3..4 DA)
       wheelAngle: 0,
+      flowPhase: 0,
+      logVolume: false,
       dragging: null, // 'TQ' | 'TF' | null
     };
 
@@ -83,6 +85,12 @@ export const heatEngineSim = {
       onChange: (v) => { state.carnotFrac = v; },
     });
 
+    addCheckbox(controlsEl, {
+      label: 'Escala logarítmica em V (P×V)',
+      checked: state.logVolume,
+      onChange: (v) => { state.logVolume = v; },
+    });
+
     addFormulaBox(controlsEl, [
       'η_Carnot = 1 − (T_F / T_Q)  < 100%',
       'Motor: τ = Q_Q − Q_F   |   η = τ / Q_Q',
@@ -102,7 +110,7 @@ export const heatEngineSim = {
         const pts = [];
         for (let i = 0; i <= steps; i++) {
           const f = i / steps;
-          const v = v1 + (v2 - v1) * f;
+          const v = v1 * Math.pow(v2 / v1, f);
           pts.push({ V: v, P: fnP(v) });
         }
         return pts;
@@ -126,6 +134,7 @@ export const heatEngineSim = {
           { lbl: 'C', V: Vc, P: Pc },
           { lbl: 'D', V: Vd, P: Pd },
         ],
+        minV: Va * 0.82,
         maxV: Vc * 1.12,
         maxP: Pa * 1.12,
       };
@@ -179,6 +188,7 @@ export const heatEngineSim = {
         const speed = 0.55 + etaReal * 0.75;
         state.cycleU = (state.cycleU + dt * speed) % 4;
         state.wheelAngle += dt * (state.mode === 'engine' ? 2.5 + etaReal * 5.5 : -3.5);
+        state.flowPhase = (state.flowPhase + dt * (0.7 + etaReal * 0.6)) % 1;
       }
 
       const stageIdx = Math.floor(state.cycleU) % 4;
@@ -223,8 +233,8 @@ export const heatEngineSim = {
       ctx.textAlign = 'center';
       ctx.fillText(`🔥 Fonte Quente: T_Q = ${state.TQ} K`, hotBox.x + hotBox.w / 2, hotBox.y + 28);
       ctx.fillStyle = '#fca5a5';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.fillText('← Arraste horizontalmente p/ variar T_Q →', hotBox.x + hotBox.w / 2, hotBox.y + 49);
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillText('← Arraste p/ variar T_Q →', hotBox.x + hotBox.w / 2, hotBox.y + 49);
 
       // Cold Reservoir Box (draggable!)
       ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
@@ -235,8 +245,8 @@ export const heatEngineSim = {
       ctx.font = 'bold 13px Inter, sans-serif';
       ctx.fillText(`❄️ Fonte Fria: T_F = ${state.TF} K`, coldBox.x + coldBox.w / 2, coldBox.y + 28);
       ctx.fillStyle = '#7dd3fc';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.fillText('← Arraste horizontalmente p/ variar T_F →', coldBox.x + coldBox.w / 2, coldBox.y + 49);
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillText('← Arraste p/ variar T_F →', coldBox.x + coldBox.w / 2, coldBox.y + 49);
 
       // Proportional Sankey Arrows connecting Hot -> Wheel -> Cold + Work side arrow
       const cx = hotBox.x + hotBox.w / 2 - 22;
@@ -246,14 +256,30 @@ export const heatEngineSim = {
       const wWidth = isEng ? Math.max(3, 11 * etaReal) : Math.max(3, 11 * (1 / (1 + copReal)));
       const qColdW = isEng ? Math.max(3, 11 * (1 - etaReal)) : Math.max(3, 11 * (copReal / (1 + copReal)));
 
+      const drawFlowDots = (x1, y1, x2, y2, col, count = 3) => {
+        ctx.fillStyle = col;
+        for (let i = 0; i < count; i++) {
+          const f = (state.flowPhase + i / count) % 1;
+          const px = x1 + (x2 - x1) * f;
+          const py = y1 + (y2 - y1) * f;
+          ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+        }
+      };
+
       if (isEng) {
         drawArrow(ctx, cx, hotBox.y + hotBox.h + 6, cx, cy - 52, '#ef4444', qHotW);
         drawArrow(ctx, cx, cy + 52, cx, coldBox.y - 6, '#38bdf8', qColdW);
         drawArrow(ctx, cx + 52, cy, cx + 132, cy, '#34d399', wWidth);
+        drawFlowDots(cx, hotBox.y + hotBox.h + 10, cx, cy - 54, '#fef2f2', 3);
+        drawFlowDots(cx, cy + 54, cx, coldBox.y - 10, '#e0f2fe', 3);
+        drawFlowDots(cx + 54, cy, cx + 128, cy, '#d1fae5', 3);
       } else {
         drawArrow(ctx, cx, cy - 52, cx, hotBox.y + hotBox.h + 6, '#ef4444', qHotW);
         drawArrow(ctx, cx, coldBox.y - 6, cx, cy + 52, '#38bdf8', qColdW);
         drawArrow(ctx, cx + 132, cy, cx + 52, cy, '#fbbf24', wWidth);
+        drawFlowDots(cx, cy - 54, cx, hotBox.y + hotBox.h + 10, '#fef2f2', 3);
+        drawFlowDots(cx, coldBox.y - 10, cx, cy + 54, '#e0f2fe', 3);
+        drawFlowDots(cx + 128, cy, cx + 54, cy, '#fef3c7', 3);
       }
 
       // Labels on arrows
@@ -301,7 +327,11 @@ export const heatEngineSim = {
 
       const axX = pb.x + 44, axY = pb.y + pb.h - 46;
       const plotW = pb.w - 64, plotH = pb.h - 96;
-      const mapX = (v) => axX + (v / carnot.maxV) * plotW;
+      const logMin = Math.log10(carnot.minV);
+      const logSpan = Math.max(0.1, Math.log10(carnot.maxV) - logMin);
+      const mapX = (v) => state.logVolume
+        ? axX + ((Math.log10(Math.max(carnot.minV, v)) - logMin) / logSpan) * plotW
+        : axX + (v / carnot.maxV) * plotW;
       const mapY = (p) => axY - (p / carnot.maxP) * plotH;
 
       // Axes
@@ -321,17 +351,17 @@ export const heatEngineSim = {
       ctx.closePath();
       ctx.fill();
 
-      // Axis labels (P, V) and work area label inside Carnot loop
+      // Axis labels (P, V) and work area label centered on mapped 4 vertices
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'left'; ctx.fillText('P (atm)', axX + 6, pb.y + 52);
-      ctx.textAlign = 'right'; ctx.fillText('V (L)', axX + plotW, axY + 16);
-      const midV = (carnot.verts[0].V + carnot.verts[2].V) * 0.44;
-      const midP = (carnot.verts[1].P + carnot.verts[3].P) * 0.52;
+      ctx.textAlign = 'right'; ctx.fillText(state.logVolume ? 'log V (L)' : 'V (L)', axX + plotW, axY + 18);
+      const avgX = carnot.verts.reduce((acc, v) => acc + mapX(v.V), 0) / 4;
+      const avgY = carnot.verts.reduce((acc, v) => acc + mapY(v.P), 0) / 4;
       ctx.fillStyle = isEng ? '#34d399' : '#fbbf24';
       ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('τ = área', mapX(midV), mapY(midP));
+      ctx.fillText('τ = área', avgX, avgY);
 
       // Draw all 4 Carnot Branches with distinct colors!
       const bColors = ['#ef4444', '#fbbf24', '#38bdf8', '#a855f7'];

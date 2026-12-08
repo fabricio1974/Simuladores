@@ -1,4 +1,4 @@
-import { addSlider, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
+import { addSlider, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
 
 export const inclinedPlaneSim = {
   id: 'inclined-plane',
@@ -17,6 +17,8 @@ export const inclinedPlaneSim = {
       fExt: 0,     // applied force parallel to ramp (+ up-ramp, - down-ramp)
       g: 9.8,
       decomposeWeight: true,
+      showResultant: true,
+      vecScale: 1.0,
       playing: true,
       s: 0.72,     // position along ramp [0 = bottom, 1 = top], meters scale = 10m ramp
       v: 0,        // m/s along ramp (+ up-ramp, - down-ramp)
@@ -84,10 +86,20 @@ export const inclinedPlaneSim = {
       min: -100, max: 100, step: 5, value: state.fExt, unit: ' N',
       onChange: (v) => { state.fExt = v; },
     });
+    addSlider(controlsEl, {
+      label: 'Escala dos Vetores',
+      min: 0.5, max: 1.8, step: 0.1, value: state.vecScale, unit: '×',
+      onChange: (v) => { state.vecScale = v; },
+    });
     addCheckbox(controlsEl, {
       label: 'Decompor Peso (Pₓ e Pᵧ)',
       checked: state.decomposeWeight,
       onChange: (v) => { state.decomposeWeight = v; },
+    });
+    addCheckbox(controlsEl, {
+      label: 'Mostrar Resultante (F_R)',
+      checked: state.showResultant,
+      onChange: (v) => { state.showResultant = v; },
     });
     addFormulaBox(controlsEl, [
       'Pₓ = m·g·sen(θ)   |   N = Pᵧ = m·g·cos(θ)',
@@ -237,17 +249,11 @@ export const inclinedPlaneSim = {
       ctx.fillText(`θ = ${state.angle}°`, baseRightX - 64, baseY - 12);
 
       // Draggable Top Vertex Handle
-      ctx.fillStyle = '#38bdf8';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(g.topX, g.topY, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawHandle(ctx, g.topX, g.topY, state.dragging === 'ramp', '#38bdf8', 9);
       ctx.fillStyle = '#bae6fd';
       ctx.font = '11px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Arraste θ', g.topX, g.topY - 15);
+      ctx.textAlign = 'right';
+      ctx.fillText('Arraste θ', g.topX - 16, Math.max(18, g.topY + 4));
 
       // Block sitting on ramp
       ctx.save();
@@ -267,52 +273,64 @@ export const inclinedPlaneSim = {
       ctx.fillText(`${state.mass} kg`, 0, 0);
       ctx.restore();
 
-      // Proportional Force Vectors originating from block center (auto-clamped for large masses)
-      const fScale = Math.min(1.65, 110 / Math.max(1, f.P));
-      const drawLabeledVec = (dx, dy, col, label) => {
+      // Proportional Force Vectors originating from block center (auto-clamped + user scale)
+      const fScale = Math.min(1.65, 110 / Math.max(1, f.P)) * state.vecScale;
+      const drawLabeledVec = (dx, dy, col, label, ox = 8, oy = 0, align = 'left', sx = g.bx, sy = g.by, lw = 2.8) => {
         if (Math.hypot(dx, dy) < 4) return;
-        drawArrow(ctx, g.bx, g.by, g.bx + dx, g.by + dy, col, 2.8);
-        ctx.fillStyle = col;
+        drawArrow(ctx, sx, sy, sx + dx, sy + dy, col, lw);
+        const tx = sx + dx + ox, ty = sy + dy + oy;
+        ctx.save();
         ctx.font = 'bold 11px JetBrains Mono, monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(label, g.bx + dx + 6, g.by + dy);
+        const tw = ctx.measureText(label).width;
+        const bx0 = align === 'right' ? tx - tw - 4 : align === 'center' ? tx - tw / 2 - 4 : tx - 4;
+        ctx.fillStyle = 'rgba(7, 11, 23, 0.72)';
+        ctx.fillRect(bx0, ty - 11, tw + 8, 15);
+        ctx.fillStyle = col;
+        ctx.textAlign = align;
+        ctx.fillText(label, tx, ty);
+        ctx.restore();
       };
 
       // Weight P (straight down)
-      drawLabeledVec(0, f.P * fScale, '#f87171', `P = ${f.P.toFixed(0)}N`);
+      drawLabeledVec(0, f.P * fScale, '#f87171', `P=${f.P.toFixed(0)}N`, 0, 14, 'center');
       // Normal N (along outward normal)
-      drawLabeledVec(g.nx * f.N * fScale, g.ny * f.N * fScale, '#34d399', `N = ${f.N.toFixed(0)}N`);
+      drawLabeledVec(g.nx * f.N * fScale, g.ny * f.N * fScale, '#34d399', `N=${f.N.toFixed(0)}N`, 8, -4, 'left');
       // Friction f_at (along ramp)
-      drawLabeledVec(g.ux * f.fAt * fScale, g.uy * f.fAt * fScale, '#fbbf24', `f_at = ${Math.abs(f.fAt).toFixed(0)}N`);
+      drawLabeledVec(g.ux * f.fAt * fScale, g.uy * f.fAt * fScale, '#fbbf24', `f_at=${Math.abs(f.fAt).toFixed(0)}N`, -8, -8, 'right');
       // Applied Force F
       if (Math.abs(state.fExt) > 0.5) {
-        drawLabeledVec(g.ux * state.fExt * fScale, g.uy * state.fExt * fScale, '#c084fc', `F = ${state.fExt}N`);
+        drawLabeledVec(g.ux * state.fExt * fScale, g.uy * state.fExt * fScale, '#c084fc', `F=${state.fExt}N`, 8, -10, 'left');
       }
       // Weight decomposition (Px, Py)
       if (state.decomposeWeight) {
         ctx.save();
         ctx.setLineDash([4, 4]);
-        drawLabeledVec(-g.ux * f.Px * fScale, -g.uy * f.Px * fScale, '#fca5a5', `Pₓ=${f.Px.toFixed(0)}N`);
-        drawLabeledVec(-g.nx * f.Py * fScale, -g.ny * f.Py * fScale, '#93c5fd', `Pᵧ=${f.Py.toFixed(0)}N`);
+        drawLabeledVec(-g.ux * f.Px * fScale, -g.uy * f.Px * fScale, '#fca5a5', `Pₓ=${f.Px.toFixed(0)}N`, 8, 12, 'left');
+        drawLabeledVec(-g.nx * f.Py * fScale, -g.ny * f.Py * fScale, '#93c5fd', `Pᵧ=${f.Py.toFixed(0)}N`, -8, 12, 'right');
         ctx.restore();
       }
+      // Net Resultant Force F_R (offset slightly along normal so it never overlaps Px/f_at!)
+      if (state.showResultant && Math.abs(f.fRes) > 0.5) {
+        const offX = g.bx + g.nx * 28, offY = g.by + g.ny * 28;
+        drawLabeledVec(g.ux * f.fRes * fScale, g.uy * f.fRes * fScale, '#22d3ee', `F_R=${Math.abs(f.fRes).toFixed(0)}N`, 8, -6, 'left', offX, offY, 3.4);
+      }
 
-      // Status Badge at top-left
+      // Status Badge at top-left (compact & clear of ramp)
       const isMoving = f.sliding && (Math.abs(state.v) > 0.02 || Math.abs(f.a) > 0.02);
       ctx.fillStyle = isMoving ? 'rgba(251, 191, 36, 0.16)' : 'rgba(52, 211, 153, 0.16)';
       ctx.strokeStyle = isMoving ? '#fbbf24' : '#34d399';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(18, 16, 252, 54, 10);
+      ctx.roundRect(16, 14, 248, 52, 10);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = isMoving ? '#fbbf24' : '#34d399';
-      ctx.font = 'bold 13px JetBrains Mono, monospace';
+      ctx.font = 'bold 12px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(isMoving ? '⚡ DESLIZANDO (Atrito Cinético)' : '🛑 REPOUSO (Atrito Estático)', 30, 38);
+      ctx.fillText(isMoving ? '⚡ DESLIZANDO (Cinético)' : '🛑 REPOUSO (Estático)', 28, 35);
       ctx.fillStyle = '#94a3b8';
       ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillText(`f_at,máx = ${f.fStaticMax.toFixed(1)} N  |  θ_crit = ${f.thetaCrit.toFixed(1)}°`, 30, 57);
+      ctx.fillText(`f_máx=${f.fStaticMax.toFixed(1)}N | θ_crit=${f.thetaCrit.toFixed(1)}°`, 28, 54);
     }
 
     function destroy() {

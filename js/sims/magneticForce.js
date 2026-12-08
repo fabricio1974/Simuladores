@@ -1,5 +1,5 @@
 import { addSlider, addSelect, addCheckbox, addButtonGroup, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
-import { createCamera3D, drawSphere3D } from '../engine3d.js';
+import { createCamera3D, drawSphere3D, depthAlpha } from '../engine3d.js';
 
 const PARTICLES = {
   proton: { label: 'Próton (p⁺)', q: +1, m: 1.0, color: '#f87171' },
@@ -29,6 +29,7 @@ export const magneticForceSim = {
       E: 0,
       showVectors: true,
       keepTrails: true,
+      timeScale: 1,
       playing: true,
       fieldStartX: 210,
       emitterY: canvas.height / 2,
@@ -165,6 +166,18 @@ export const magneticForceSim = {
       onChange: (v) => { state.E = v; launch(); },
     });
 
+    addButtonGroup(controlsEl, {
+      label: 'Velocidade da Simulação',
+      columns: 3,
+      value: '1',
+      options: [
+        { value: '0.25', label: '0,25×' },
+        { value: '0.5', label: '0,5×' },
+        { value: '1', label: '1×' },
+      ],
+      onChange: (v) => { state.timeScale = Number(v); },
+    });
+
     addCheckbox(controlsEl, {
       label: 'Mostrar vetores (v, Fm, Fe)',
       checked: state.showVectors,
@@ -223,12 +236,13 @@ export const magneticForceSim = {
     }
 
     function update(dt) {
+      const effDt = dt * state.timeScale;
       if (state.viewMode === '3d') {
         cam.update(dt, state.playing);
         if (state.playing) {
           // B along +X axis: F = q * (v x B) => Fx = 0, Fy = q * vz * B, Fz = -q * vy * B
           const sub = 10;
-          const hDt = dt / sub;
+          const hDt = effDt / sub;
           const bScale = state.B * 1.45;
           for (let i = 0; i < sub; i++) {
             const fy = state.q * state.vel3.z * bScale;
@@ -250,7 +264,7 @@ export const magneticForceSim = {
         }
       } else if (state.playing) {
         const sub = 8;
-        const hDt = dt / sub;
+        const hDt = effDt / sub;
         for (let i = 0; i < sub; i++) {
           const { fmx, fmy, fex, fey } = getForces2D(state.pos.x, state.vel.x, state.vel.y);
           state.vel.x += ((fmx + fex) / state.m) * hDt;
@@ -303,18 +317,26 @@ export const magneticForceSim = {
       ctx.font = 'bold 12px JetBrains Mono, monospace';
       ctx.fillText('B (campo uniforme)', bLbl.sx - 65, bLbl.sy - 8);
 
-      // Glowing 3D Helical Trail
+      // Glowing 3D Helical Trail with depth-cued opacity & lineWidth
       const pInfo = PARTICLES[state.particleKey];
       if (state.trail3.length > 1) {
+        ctx.save();
         ctx.strokeStyle = pInfo.color;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        state.trail3.forEach((pt, idx) => {
-          const p = cam.project(pt.x, pt.y, pt.z, cx, cy, 1);
-          if (idx === 0) ctx.moveTo(p.sx, p.sy);
-          else ctx.lineTo(p.sx, p.sy);
-        });
-        ctx.stroke();
+        ctx.lineCap = 'round';
+        let pPrev = cam.project(state.trail3[0].x, state.trail3[0].y, state.trail3[0].z, cx, cy, 1);
+        for (let i = 1; i < state.trail3.length; i++) {
+          const pt = state.trail3[i];
+          const pCur = cam.project(pt.x, pt.y, pt.z, cx, cy, 1);
+          const a = depthAlpha((pPrev.z + pCur.z) * 0.5, 180, 0.22, 0.98);
+          ctx.globalAlpha = a;
+          ctx.lineWidth = 1.6 + a * 1.8;
+          ctx.beginPath();
+          ctx.moveTo(pPrev.sx, pPrev.sy);
+          ctx.lineTo(pCur.sx, pCur.sy);
+          ctx.stroke();
+          pPrev = pCur;
+        }
+        ctx.restore();
       }
 
       // Particle sphere
@@ -422,10 +444,30 @@ export const magneticForceSim = {
       drawSphere3D(ctx, state.pos.x, state.pos.y, 9, '#ffffff', pInfo.color, '#0f172a', '');
 
       if (state.showVectors) {
-        drawArrow(ctx, state.pos.x, state.pos.y, state.pos.x + state.vel.x * 0.28, state.pos.y + state.vel.y * 0.28, '#34d399', 2.4);
+        const drawVecTag = (dx, dy, color, label) => {
+          const mag = Math.hypot(dx, dy);
+          if (mag < 2) return;
+          const tx = state.pos.x + dx;
+          const ty = state.pos.y + dy;
+          ctx.fillStyle = color;
+          ctx.font = 'bold 11px JetBrains Mono, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, tx + (dx / mag) * 12, ty + (dy / mag) * 12);
+          ctx.textBaseline = 'alphabetic';
+        };
+        const vdx = state.vel.x * 0.28, vdy = state.vel.y * 0.28;
+        drawArrow(ctx, state.pos.x, state.pos.y, state.pos.x + vdx, state.pos.y + vdy, '#34d399', 2.4);
+        drawVecTag(vdx, vdy, '#34d399', 'v');
         const { fmx, fmy, fex, fey } = getForces2D(state.pos.x, state.vel.x, state.vel.y);
-        if (Math.hypot(fmx, fmy) > 2) drawArrow(ctx, state.pos.x, state.pos.y, state.pos.x + fmx * 0.14, state.pos.y + fmy * 0.14, '#f87171', 2.6);
-        if (Math.hypot(fex, fey) > 2) drawArrow(ctx, state.pos.x, state.pos.y, state.pos.x + fex * 0.14, state.pos.y + fey * 0.14, '#fbbf24', 2.4);
+        if (Math.hypot(fmx, fmy) > 2) {
+          drawArrow(ctx, state.pos.x, state.pos.y, state.pos.x + fmx * 0.14, state.pos.y + fmy * 0.14, '#f87171', 2.6);
+          drawVecTag(fmx * 0.14, fmy * 0.14, '#f87171', 'Fm');
+        }
+        if (Math.hypot(fex, fey) > 2) {
+          drawArrow(ctx, state.pos.x, state.pos.y, state.pos.x + fex * 0.14, state.pos.y + fey * 0.14, '#fbbf24', 2.4);
+          drawVecTag(fex * 0.14, fey * 0.14, '#fbbf24', 'Fe');
+        }
       }
     }
 

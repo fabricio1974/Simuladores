@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 export const planeMirrorsSim = {
   id: 'plane-mirrors',
@@ -285,8 +285,7 @@ export const planeMirrorsSim = {
         const bx = hingeX + m2ux * d, by = hingeY + m2uy * d;
         ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - m2nx * 8 - m2ux * 4, by - m2ny * 8 - m2uy * 4); ctx.stroke();
       }
-      ctx.fillStyle = '#38bdf8'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(handles.m2Tip.x, handles.m2Tip.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawHandle(ctx, handles.m2Tip.x, handles.m2Tip.y, state.dragging === 'm2', '#38bdf8', 9);
 
       // Hinge dot
       ctx.fillStyle = '#e2e8f0';
@@ -306,7 +305,7 @@ export const planeMirrorsSim = {
       // Real Draggable Object "F"
       drawAsymmetricF(handles.obj.x, handles.obj.y, (state.objAngle * Math.PI) / 180, false, true);
       ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.fillText('Objeto', handles.obj.x, handles.obj.y - 20);
 
@@ -398,9 +397,26 @@ export const planeMirrorsSim = {
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath(); ctx.arc(objX, pinholeY - state.hObj / 2, 8, 0, Math.PI * 2); ctx.fill();
 
-      // Drag handle on back screen
+      // Drag handle on back screen + visual distance braces p and p'
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(screenX - 4, pinholeY - 145, 8, 290);
+      drawHandle(ctx, screenX, pinholeY, state.dragging === 'pImg', '#38bdf8', 7);
+
+      const braceY = pinholeY + 166;
+      const drawBrace = (x1, x2, col, txt) => {
+        ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x1, braceY - 5); ctx.lineTo(x1, braceY + 5);
+        ctx.moveTo(x1, braceY); ctx.lineTo(x2, braceY);
+        ctx.moveTo(x2, braceY - 5); ctx.lineTo(x2, braceY + 5);
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(txt, (x1 + x2) / 2, braceY + 16);
+      };
+      drawBrace(objX, pinholeX - 3, '#34d399', `p = ${state.pObj} cm`);
+      drawBrace(pinholeX + 3, screenX, '#38bdf8', `p' = ${state.pImg} cm`);
 
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 13px Inter, sans-serif';
@@ -455,13 +471,15 @@ export const planeMirrorsSim = {
         ctx.stroke();
       }
 
-      // Virtual Eye O' behind mirror
+      // Virtual Eye O' behind mirror (clamped safely so label never clips bottom border)
+      const clampedO = vf.eyeVirt.y > h - 26;
+      const vy = Math.min(h - 26, vf.eyeVirt.y);
       ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
-      ctx.beginPath(); ctx.arc(vf.eyeVirt.x, Math.min(h - 18, vf.eyeVirt.y), 10, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(vf.eyeVirt.x, vy, 10, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText("O' (virtual)", vf.eyeVirt.x, Math.min(h - 4, vf.eyeVirt.y + 20));
+      ctx.fillText(clampedO ? "O' (virtual ↓)" : "O' (virtual)", vf.eyeVirt.x, clampedO ? vy - 16 : vy + 20);
 
       // Draggable Real Observer 👁️ & Star Object ★
       ctx.font = '24px Inter, sans-serif';

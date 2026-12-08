@@ -1,4 +1,4 @@
-import { addSlider, addSelect, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
 
 const MEDIA = {
   air:     { name: 'Ar (n = 1,00)', n: 1.00, color: 'rgba(15, 23, 42, 0.25)' },
@@ -72,6 +72,7 @@ export const refractionSim = {
       fish: { x: 460, y: 400 },
       obsEye: { x: 250, y: 92 },
       poolN: 1.33,
+      showNormals: true,
       dragging: null,
     };
 
@@ -139,6 +140,12 @@ export const refractionSim = {
       onChange: (v) => { state.theta1 = v; state.fiberAngle = Math.min(68, v); },
     });
 
+    addCheckbox(controlsEl, {
+      label: 'Mostrar retas Normais',
+      checked: state.showNormals,
+      onChange: (v) => { state.showNormals = v; },
+    });
+
     addFormulaBox(controlsEl, [
       'n₁·sen(θ₁) = n₂·sen(θ₂)   [Lei de Snell]',
       'Ângulo Limite: sen(θ_L) = n₂ / n₁  (n₁ > n₂)',
@@ -174,7 +181,7 @@ export const refractionSim = {
       }
       if (Math.hypot(mx - lp.x, my - lp.y) < 34) {
         state.dragging = 'laser';
-      } else if (state.mode === 'prism' && Math.hypot(mx - cx, my - cy) < 125) {
+      } else if (state.mode === 'prism' && Math.hypot(mx - cx, my - cy) < 145) {
         state.dragging = 'prism';
       } else if (state.mode === 'snell' && my < cy) {
         state.dragging = 'laser';
@@ -284,15 +291,35 @@ export const refractionSim = {
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath(); ctx.moveTo(cx, 20); ctx.lineTo(cx, h - 20); ctx.stroke();
-      ctx.setLineDash([]);
+      if (state.showNormals) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath(); ctx.moveTo(cx, 20); ctx.lineTo(cx, h - 20); ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
-      // Circular Protractor around incidence point
+      // Graduated Circular Protractor around incidence point (ticks every 15°, labels at 30° & 60°)
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(cx, cy, 130, 0, Math.PI * 2); ctx.stroke();
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      for (let deg = 15; deg < 90; deg += 15) {
+        const rad = (deg * Math.PI) / 180;
+        const rIn = deg % 30 === 0 ? 120 : 124;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + sx * Math.sin(rad) * rIn, cy + sy * Math.cos(rad) * rIn);
+          ctx.lineTo(cx + sx * Math.sin(rad) * 130, cy + sy * Math.cos(rad) * 130);
+          ctx.stroke();
+        }
+        if (deg === 30 || deg === 60) {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+          ctx.fillText(`${deg}°`, cx - Math.sin(rad) * 110, cy - Math.cos(rad) * 110 + 4);
+          ctx.fillText(`${deg}°`, cx + Math.sin(rad) * 110, cy + Math.cos(rad) * 110 + 4);
+        }
+      }
 
       // Mark Critical Angle θ_L on protractor if n1 > n2
       if (state.n1 > state.n2) {
@@ -305,7 +332,7 @@ export const refractionSim = {
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = '#fbbf24';
-        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'right';
         ctx.fillText(`θ_L=${((radL * 180) / Math.PI).toFixed(0)}°`, cx - Math.sin(radL) * 148, cy - Math.cos(radL) * 148);
       }
@@ -388,6 +415,13 @@ export const refractionSim = {
       ctx.fill();
       ctx.stroke();
 
+      // Visual rotation handle on top prism vertex
+      drawHandle(ctx, verts[0].x, verts[0].y, state.dragging === 'prism', '#38bdf8', 8);
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('↻ girar', verts[0].x, verts[0].y - 16);
+
       // White Light Source on left
       const lp = getLaserPos();
       const tx = cx - 22, ty = cy - 5;
@@ -418,6 +452,18 @@ export const refractionSim = {
         const [ea, eb] = edges[bestEdgeIdx];
         const elen = Math.hypot(eb.x - ea.x, eb.y - ea.y) || 1;
         const n1x = -(eb.y - ea.y) / elen, n1y = (eb.x - ea.x) / elen;
+
+        if (state.showNormals) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(bestHit.x - n1x * 46, bestHit.y - n1y * 46);
+          ctx.lineTo(bestHit.x + n1x * 46, bestHit.y + n1y * 46);
+          ctx.stroke();
+          ctx.restore();
+        }
 
         for (const band of RAINBOW) {
           const nGlass = Math.max(1.08, state.prismBaseN + band.dn * 1.4);
@@ -628,7 +674,7 @@ export const refractionSim = {
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('🐟', state.fish.x, appY);
       ctx.fillStyle = '#fca5a5';
-      ctx.font = 'bold 10px JetBrains Mono, monospace';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
       ctx.fillText('Peixe aparente', state.fish.x, appY - 22);
       ctx.restore();
 
