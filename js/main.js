@@ -202,7 +202,13 @@ function selectSim(id) {
   void controlsEl.offsetWidth;
   controlsEl.classList.add('sim-enter');
 
-  activeInstance = sim.init({ canvas, ctx, controlsEl, actionsEl, telemetryEl });
+  try {
+    activeInstance = sim.init({ canvas, ctx, controlsEl, actionsEl, telemetryEl });
+  } catch (err) {
+    console.error('Erro ao iniciar simulador:', id, err);
+    activeInstance = null;
+    controlsEl.innerHTML = `<div class="info-box">⚠️ Erro ao carregar este simulador: ${err.message}</div>`;
+  }
 }
 
 // Theme toggle (Dark Lab <-> Light Projector) persisted in localStorage
@@ -329,8 +335,13 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
   if (activeInstance) {
-    activeInstance.update(dt);
-    activeInstance.draw();
+    try {
+      activeInstance.update(dt);
+      activeInstance.draw();
+    } catch (err) {
+      console.error('Erro no loop do simulador:', activeSimId, err);
+      activeInstance = null;
+    }
   }
   requestAnimationFrame(loop);
 }

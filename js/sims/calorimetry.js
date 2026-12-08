@@ -266,7 +266,7 @@ export const calorimetrySim = {
           ['Estado', ph.phase],
           ['Processo', ph.kind],
         ]);
-      } else {
+      } else if (state.mode === 'mixer') {
         const met = BLOCK_METALS[state.metalKey];
         const cB = state.mBlock * met.c;
         const cW = state.mWater * 1.0;
