@@ -140,6 +140,7 @@ export const inductionSim = {
     canvas.addEventListener('dblclick', onDblClick);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update(dt) {
       state.t += dt;
@@ -394,6 +395,7 @@ export const inductionSim = {
       canvas.removeEventListener('dblclick', onDblClick);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };

@@ -9,15 +9,24 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
+  <div class="app-bg" aria-hidden="true"></div>
+
   <header class="topbar">
     <div class="brand">
-      <div class="brand-logo" aria-hidden="true">⚛️</div>
-      <div>
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <ellipse cx="24" cy="24" rx="17" ry="6.6" transform="rotate(30 24 24)" />
+          <ellipse cx="24" cy="24" rx="17" ry="6.6" transform="rotate(-30 24 24)" />
+          <ellipse cx="24" cy="24" rx="17" ry="6.6" transform="rotate(90 24 24)" />
+          <circle cx="24" cy="24" r="3.2" fill="currentColor" stroke="none" />
+        </svg>
+      </div>
+      <div class="brand-text">
         <h1>FísicaLab <span class="brand-pill">3D</span></h1>
-        <p class="subtitle">Simuladores Interativos • Ensino Médio 2027</p>
+        <p class="subtitle">Laboratório Virtual • Ensino Médio 2027</p>
       </div>
     </div>
 
@@ -29,6 +38,14 @@
     </nav>
 
     <div class="topbar-tools">
+      <button class="tool-btn" id="btn-sidebar" type="button" title="Mostrar / recolher o catálogo">
+        <span class="tool-icon">☰</span>
+        <span class="tool-label">Catálogo</span>
+      </button>
+      <button class="tool-btn" id="btn-periodic" type="button" title="Tabela Periódica (tecla T)">
+        <span class="tool-icon">🧪</span>
+        <span class="tool-label">Tabela Periódica</span>
+      </button>
       <button class="tool-btn" id="btn-theme" type="button" title="Alternar Tema Laboratório / Projetor">
         <span class="tool-icon">☀️</span>
         <span class="tool-label">Projetor</span>
@@ -41,9 +58,14 @@
   </header>
 
   <main class="layout">
-    <aside class="sidebar" aria-label="Catálogo de simuladores">
+    <aside class="sidebar" id="sidebar" aria-label="Catálogo de simuladores">
+      <div class="sidebar-head">
+        <span class="sidebar-title">Catálogo</span>
+        <button type="button" class="info-dot" data-info="sidebar" aria-label="Como usar o catálogo">i</button>
+        <button type="button" class="icon-btn" id="btn-sidebar-close" title="Recolher catálogo" aria-label="Recolher catálogo">«</button>
+      </div>
       <div class="sidebar-search">
-        <span class="search-icon" aria-hidden="true">🔍</span>
+        <span class="search-icon" aria-hidden="true">⌕</span>
         <input id="sim-search" type="search" placeholder="Buscar tema, capítulo ou lei..." autocomplete="off" />
       </div>
       <div class="sim-list" id="sim-list">
@@ -58,7 +80,10 @@
             <span class="badge" id="sim-badge">3º Ano</span>
             <span class="tag-3d hidden" id="sim-tag-3d">3D INTERATIVO</span>
           </div>
-          <h2 id="sim-title">Carregando...</h2>
+          <div class="title-row">
+            <h2 id="sim-title">Carregando...</h2>
+            <button type="button" class="info-dot info-dot-lg" data-info="sim" aria-label="Como usar este simulador">i</button>
+          </div>
           <p id="sim-desc"></p>
         </div>
         <div class="sim-actions" id="sim-actions"></div>
@@ -69,7 +94,7 @@
           <div class="canvas-bar">
             <div class="canvas-hint">
               <span class="live-dot" aria-hidden="true"></span>
-              <span id="canvas-hint-text">🖱️ Arraste e clique diretamente no laboratório</span>
+              <span id="canvas-hint-text">Arraste e clique diretamente no laboratório</span>
             </div>
             <div class="canvas-bar-actions">
               <button class="mini-btn" id="btn-share" type="button" title="Copiar link direto deste simulador para alunos">🔗 Link</button>
@@ -78,20 +103,67 @@
             </div>
           </div>
           <canvas id="sim-canvas" width="840" height="500"></canvas>
-          <div class="telemetry" id="sim-telemetry"></div>
+
+          <section class="panel panel-dark" id="panel-telemetry" data-collapsible>
+            <header class="panel-head">
+              <button type="button" class="panel-toggle" aria-expanded="true">
+                <span class="chev" aria-hidden="true">▾</span>
+                <span class="panel-title">Telemetria ao vivo</span>
+              </button>
+              <button type="button" class="info-dot" data-info="telemetry" aria-label="O que é a telemetria">i</button>
+            </header>
+            <div class="panel-body"><div class="panel-inner">
+              <div class="telemetry" id="sim-telemetry"></div>
+            </div></div>
+          </section>
         </div>
-        <div class="controls-panel" id="sim-controls"></div>
+
+        <div class="side-panels">
+          <section class="panel" id="panel-controls" data-collapsible>
+            <header class="panel-head">
+              <button type="button" class="panel-toggle" aria-expanded="true">
+                <span class="chev" aria-hidden="true">▾</span>
+                <span class="panel-title">Controles</span>
+              </button>
+              <button type="button" class="info-dot" data-info="controls" aria-label="Como usar os controles">i</button>
+            </header>
+            <div class="panel-body"><div class="panel-inner">
+              <div class="controls-panel" id="sim-controls"></div>
+            </div></div>
+          </section>
+
+          <section class="panel" id="panel-layers" data-collapsible>
+            <header class="panel-head">
+              <button type="button" class="panel-toggle" aria-expanded="true">
+                <span class="chev" aria-hidden="true">▾</span>
+                <span class="panel-title">Camadas <span class="panel-tag">avançado</span></span>
+                <span class="layers-badge hidden" id="layers-badge"></span>
+              </button>
+              <button type="button" class="info-dot" data-info="layers" aria-label="Como usar as camadas">i</button>
+            </header>
+            <div class="panel-body"><div class="panel-inner">
+              <div class="layers-toolbar">
+                <span class="layers-hint">Reduza a opacidade ou oculte elementos do simulador</span>
+                <button type="button" class="link-btn" id="btn-layers-reset">Restaurar</button>
+              </div>
+              <div class="layers-list" id="layers-list"></div>
+            </div></div>
+          </section>
+        </div>
       </div>
 
       <footer class="shortcut-footer" aria-label="Atalhos de teclado">
         <span><kbd>Espaço</kbd> Pausar / Continuar</span>
-        <span><kbd>F</kbd> Modo Apresentação</span>
+        <span><kbd>F</kbd> Apresentação</span>
+        <span><kbd>T</kbd> Tabela Periódica</span>
         <span><kbd>/</kbd> Buscar simulador</span>
         <span><kbd>Alt</kbd> + <kbd>←</kbd><kbd>→</kbd> Trocar simulador</span>
         <span><kbd>Esc</kbd> Sair</span>
       </footer>
     </section>
   </main>
+
+  <div class="info-pop hidden" id="info-pop" role="dialog" aria-live="polite"></div>
 
   <script type="module" src="js/main.js"></script>
 </body>

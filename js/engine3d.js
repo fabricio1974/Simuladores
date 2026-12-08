@@ -47,6 +47,7 @@ export function createCamera3D(canvas, { rotX = 0.35, rotY = 0.45, autoSpin = 0.
   canvas.addEventListener('pointerdown', onDown);
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
 
   cam.update = (dt, playing = true) => {
     if (!cam.dragging) {
@@ -84,6 +85,7 @@ export function createCamera3D(canvas, { rotX = 0.35, rotY = 0.45, autoSpin = 0.
     canvas.removeEventListener('pointerdown', onDown);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
   };
 
   return cam;
@@ -100,6 +102,18 @@ export function drawSphere3D(ctx, x, y, r, lightColor, mainColor, darkColor, lab
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
+
+  // Brilho especular suave para dar volume
+  if (r >= 6) {
+    const hx = x - r * 0.38, hy = y - r * 0.42;
+    const hl = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 0.5);
+    hl.addColorStop(0, 'rgba(255, 255, 255, 0.5)');
+    hl.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = hl;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (label && r >= 8) {
     ctx.fillStyle = 'rgba(255,255,255,0.92)';

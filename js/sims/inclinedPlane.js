@@ -177,6 +177,7 @@ export const inclinedPlaneSim = {
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update(dt) {
       const f = computeForces();
@@ -318,6 +319,7 @@ export const inclinedPlaneSim = {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };

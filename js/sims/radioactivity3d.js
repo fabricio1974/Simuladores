@@ -208,6 +208,7 @@ export const radioactivity3dSim = {
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update(dt) {
       if (state.mode === 'decay3d') {
@@ -573,6 +574,7 @@ export const radioactivity3dSim = {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };

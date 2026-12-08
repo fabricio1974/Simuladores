@@ -177,7 +177,7 @@ const SCALE_LEVELS = [
     analogy: 'Interior de 1 próton ou nêutron (~0,84 fm). Arraste para girar em 3D!',
   },
   {
-    id: 'standard', label: '8. Modelo Padrão (10⁻¹⁸ m)', exp: -17.6, min: -16.8, max: -18.0,
+    id: 'standard', label: '8. Modelo Padrão (10⁻¹⁸m)', exp: -17.6, min: -16.8, max: -18.0,
     title: 'Partículas Fundamentais (Modelo Padrão)',
     force: 'As 4 Forças Fundamentais (Forte, EM, Fraca, Gravidade)',
     energy: '> 100 GeV (escala do LHC)',
@@ -672,7 +672,7 @@ export const matterScaleSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Aplicar Campo Elétrico E⃗ externo',
+      label: 'Aplicar Campo Elétrico (E) externo',
       checked: state.electricField,
       onChange: (v) => { state.electricField = v; },
     });
@@ -784,6 +784,7 @@ export const matterScaleSim = {
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     function update(dt) {
       if (state.playing) state.t += dt;
@@ -1756,6 +1757,7 @@ export const matterScaleSim = {
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
     }
 
     return { update, draw, destroy };

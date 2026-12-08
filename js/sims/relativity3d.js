@@ -118,6 +118,7 @@ export const relativity3dSim = {
     canvas.addEventListener('pointerdown', onDown);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     // 3D Spaceship wireframe vertices (normalized along X from -160 to +160)
     const shipVerts = [
@@ -442,6 +443,7 @@ export const relativity3dSim = {
       canvas.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };

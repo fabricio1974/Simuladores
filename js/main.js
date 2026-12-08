@@ -24,6 +24,8 @@ import { emWave3dSim } from './sims/emWave3d.js';
 import { relativity3dSim } from './sims/relativity3d.js';
 import { photoelectricSim } from './sims/photoelectric.js';
 import { radioactivity3dSim } from './sims/radioactivity3d.js';
+import { createLayerSystem, bindLayersPanel } from './layers.js';
+import { initPeriodicTable } from './periodic.js';
 
 // Ordered cleanly by High School Year (1º -> 2º -> 3º)
 const SIMS = [
@@ -84,25 +86,45 @@ const SIM_META = {
   'radioactivity-3d':  { icon: '☢️', is3D: true },
 };
 
-const simListEl = document.getElementById('sim-list');
-const searchEl = document.getElementById('sim-search');
-const workspaceEl = document.getElementById('workspace');
-const badgeEl = document.getElementById('sim-badge');
-const tag3dEl = document.getElementById('sim-tag-3d');
-const titleEl = document.getElementById('sim-title');
-const descEl = document.getElementById('sim-desc');
-const actionsEl = document.getElementById('sim-actions');
-const controlsEl = document.getElementById('sim-controls');
-const telemetryEl = document.getElementById('sim-telemetry');
-const themeBtn = document.getElementById('btn-theme');
-const presentBtn = document.getElementById('btn-present');
-const canvasWrapEl = document.getElementById('canvas-wrap');
-const hintTextEl = document.getElementById('canvas-hint-text');
-const shareBtn = document.getElementById('btn-share');
-const snapshotBtn = document.getElementById('btn-snapshot');
-const fullscreenBtn = document.getElementById('btn-fullscreen');
-const canvas = document.getElementById('sim-canvas');
-const ctx = canvas.getContext('2d');
+const YEAR_GROUPS = {
+  1: '1º Ano • Mecânica',
+  2: '2º Ano • Termo, Óptica & Ondas',
+  3: '3º Ano • Eletromagnetismo & Moderna',
+};
+
+const $ = (id) => document.getElementById(id);
+const simListEl = $('sim-list');
+const searchEl = $('sim-search');
+const workspaceEl = $('workspace');
+const badgeEl = $('sim-badge');
+const tag3dEl = $('sim-tag-3d');
+const titleEl = $('sim-title');
+const descEl = $('sim-desc');
+const actionsEl = $('sim-actions');
+const controlsEl = $('sim-controls');
+const telemetryEl = $('sim-telemetry');
+const themeBtn = $('btn-theme');
+const presentBtn = $('btn-present');
+const sidebarBtn = $('btn-sidebar');
+const sidebarCloseBtn = $('btn-sidebar-close');
+const periodicBtn = $('btn-periodic');
+const canvasWrapEl = $('canvas-wrap');
+const hintTextEl = $('canvas-hint-text');
+const shareBtn = $('btn-share');
+const snapshotBtn = $('btn-snapshot');
+const fullscreenBtn = $('btn-fullscreen');
+const infoPopEl = $('info-pop');
+const canvas = $('sim-canvas');
+
+// O simulador recebe um ctx "proxy": ele permite atenuar/ocultar elementos por cor (aba Camadas)
+const layerSys = createLayerSystem();
+const ctx = layerSys.wrap(canvas.getContext('2d'));
+const layersUI = bindLayersPanel($('layers-list'), $('layers-badge'), $('btn-layers-reset'), layerSys);
+
+const store = {
+  get(k) { try { return localStorage.getItem(`fisicalab-${k}`); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(`fisicalab-${k}`, v); } catch { /* ignore */ } },
+};
 
 let currentYear = 'all';
 let searchQuery = '';
@@ -110,6 +132,8 @@ const initialHashId = location.hash ? location.hash.slice(1) : '';
 let activeSimId = SIMS.some((s) => s.id === initialHashId) ? initialHashId : 'matter-scale';
 let activeInstance = null;
 let lastTime = performance.now();
+let frameCount = 0;
+const collapsedGroups = new Set((store.get('groups-collapsed') || '').split(',').filter(Boolean));
 
 const normText = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -147,26 +171,73 @@ function renderSidebar() {
     return;
   }
 
-  for (const sim of filtered) {
-    const meta = SIM_META[sim.id] || { icon: '🔬', is3D: false };
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `sim-card ${sim.id === activeSimId ? 'active' : ''}`;
-    btn.dataset.yearAccent = String(sim.year);
-    btn.innerHTML = `
-      <span class="card-icon" aria-hidden="true">${meta.icon}</span>
-      <span class="card-content">
-        <span class="card-top">
-          <span class="card-year">${sim.yearLabel}</span>
-          ${meta.is3D ? '<span class="tag-3d">3D</span>' : ''}
+  const searching = searchQuery.trim().length > 0;
+  for (const year of [1, 2, 3]) {
+    const sims = filtered.filter((s) => s.year === year);
+    if (!sims.length) continue;
+
+    const group = document.createElement('section');
+    group.className = 'sim-group';
+    group.dataset.yearAccent = String(year);
+    const collapsed = !searching && collapsedGroups.has(String(year));
+    if (collapsed) group.classList.add('collapsed');
+
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'sim-group-head';
+    head.setAttribute('aria-expanded', String(!collapsed));
+    head.innerHTML = `<span class="chev" aria-hidden="true">▾</span><span class="sim-group-title">${YEAR_GROUPS[year]}</span><span class="sim-group-count">${sims.length}</span>`;
+    head.onclick = () => {
+      const now = group.classList.toggle('collapsed');
+      head.setAttribute('aria-expanded', String(!now));
+      if (now) collapsedGroups.add(String(year)); else collapsedGroups.delete(String(year));
+      store.set('groups-collapsed', Array.from(collapsedGroups).join(','));
+    };
+
+    const body = document.createElement('div');
+    body.className = 'sim-group-body';
+    const inner = document.createElement('div');
+    inner.className = 'sim-group-inner';
+
+    for (const sim of sims) {
+      const meta = SIM_META[sim.id] || { icon: '🔬', is3D: false };
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `sim-card ${sim.id === activeSimId ? 'active' : ''}`;
+      btn.dataset.yearAccent = String(sim.year);
+      btn.innerHTML = `
+        <span class="card-icon" aria-hidden="true">${meta.icon}</span>
+        <span class="card-content">
+          <span class="card-top">
+            <span class="card-year">${sim.yearLabel}</span>
+            ${meta.is3D ? '<span class="tag-3d">3D</span>' : ''}
+          </span>
+          <span class="card-title">${sim.title}</span>
+          <span class="card-cap">${sim.cap}</span>
         </span>
-        <span class="card-title">${sim.title}</span>
-        <span class="card-cap">${sim.cap}</span>
-      </span>
-    `;
-    btn.onclick = () => selectSim(sim.id);
-    simListEl.appendChild(btn);
+      `;
+      btn.onclick = () => selectSim(sim.id);
+      inner.appendChild(btn);
+    }
+    body.appendChild(inner);
+    group.append(head, body);
+    simListEl.appendChild(group);
   }
+}
+
+// Fórmulas ficam dobráveis (<details>) dentro do painel de controles
+function foldFormulaBoxes() {
+  const open = store.get('formula-open') !== '0';
+  controlsEl.querySelectorAll('.formula-box').forEach((box) => {
+    const d = document.createElement('details');
+    d.className = 'fold';
+    d.open = open;
+    const s = document.createElement('summary');
+    s.innerHTML = '<span class="chev" aria-hidden="true">▾</span> Fórmulas e dicas';
+    box.replaceWith(d);
+    d.append(s, box);
+    d.addEventListener('toggle', () => store.set('formula-open', d.open ? '1' : '0'));
+  });
 }
 
 function selectSim(id) {
@@ -174,12 +245,13 @@ function selectSim(id) {
   if (!sim) return;
 
   if (activeInstance && typeof activeInstance.destroy === 'function') {
-    activeInstance.destroy();
+    try { activeInstance.destroy(); } catch (err) { console.error(err); }
   }
+  activeInstance = null;
   activeSimId = id;
   workspaceEl.dataset.yearAccent = String(sim.year);
   document.title = `${sim.title} — FísicaLab 3D`;
-  try { history.replaceState(null, '', `#${id}`); } catch {}
+  try { history.replaceState(null, '', `#${id}`); } catch { /* ignore */ }
   renderSidebar();
 
   const activeCard = simListEl.querySelector('.sim-card.active');
@@ -189,8 +261,8 @@ function selectSim(id) {
   badgeEl.textContent = `${meta.icon} ${sim.yearLabel}`;
   tag3dEl.classList.toggle('hidden', !meta.is3D);
   hintTextEl.textContent = meta.is3D
-    ? '🌀 Arraste para girar em 3D • Interaja direto no laboratório (Espaço = pausar)'
-    : '🖱️ Arraste e clique nos objetos no canvas (Espaço = pausar • F = apresentação)';
+    ? 'Arraste para girar em 3D • Espaço = pausar'
+    : 'Arraste e clique no laboratório • Espaço = pausar';
   titleEl.textContent = sim.title;
   descEl.textContent = sim.desc;
   actionsEl.innerHTML = '';
@@ -202,19 +274,131 @@ function selectSim(id) {
   void controlsEl.offsetWidth;
   controlsEl.classList.add('sim-enter');
 
+  layerSys.reset();
   try {
     activeInstance = sim.init({ canvas, ctx, controlsEl, actionsEl, telemetryEl });
+    foldFormulaBoxes();
   } catch (err) {
     console.error('Erro ao iniciar simulador:', id, err);
     activeInstance = null;
     controlsEl.innerHTML = `<div class="info-box">⚠️ Erro ao carregar este simulador: ${err.message}</div>`;
   }
+  layersUI.refresh(true);
 }
+
+/* ---------- Painéis recolhíveis ---------- */
+document.querySelectorAll('[data-collapsible]').forEach((panel) => {
+  const btn = panel.querySelector('.panel-toggle');
+  if (store.get(`collapsed-${panel.id}`) === '1') panel.classList.add('collapsed');
+  const sync = () => btn.setAttribute('aria-expanded', String(!panel.classList.contains('collapsed')));
+  sync();
+  btn.addEventListener('click', () => {
+    panel.classList.toggle('collapsed');
+    sync();
+    store.set(`collapsed-${panel.id}`, panel.classList.contains('collapsed') ? '1' : '0');
+  });
+});
+
+/* ---------- Catálogo recolhível ---------- */
+function setSidebarCollapsed(on) {
+  document.body.classList.toggle('sidebar-collapsed', on);
+  sidebarBtn.classList.toggle('active', !on);
+  store.set('sidebar-collapsed', on ? '1' : '0');
+}
+setSidebarCollapsed(store.get('sidebar-collapsed') === '1');
+sidebarBtn.addEventListener('click', () => setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed')));
+sidebarCloseBtn.addEventListener('click', () => setSidebarCollapsed(true));
+
+/* ---------- Balões de informação (ⓘ) ---------- */
+const HELP = {
+  sim: (sim) => `
+    <h4>Como usar este simulador</h4>
+    <p>${sim.desc}</p>
+    <ul>
+      <li><b>Arraste</b> os objetos diretamente no desenho (setas, cargas, lentes, fontes…).</li>
+      <li>Use os <b>controles</b> à direita para ajustar os parâmetros.</li>
+      <li>Clique no <b>título de qualquer painel</b> para recolhê-lo e ganhar espaço.</li>
+      <li>Na aba <b>Camadas</b> você atenua ou oculta elementos da simulação.</li>
+      <li>Consulte a <b>Tabela Periódica</b> a qualquer momento (botão no topo ou tecla <kbd>T</kbd>).</li>
+    </ul>`,
+  controls: () => `
+    <h4>Painel de controles</h4>
+    <ul>
+      <li>Deslize os <b>sliders</b> para variar grandezas; os botões alternam modos.</li>
+      <li>O bloco <b>Fórmulas e dicas</b> pode ser recolhido clicando nele.</li>
+      <li><kbd>Espaço</kbd> pausa/continua quando houver botão de pausa.</li>
+    </ul>`,
+  telemetry: () => `
+    <h4>Telemetria ao vivo</h4>
+    <p>Mostra os valores calculados em tempo real a partir do que você está vendo no desenho. Recolha o painel se quiser mais área de tela.</p>`,
+  layers: () => `
+    <h4>Camadas (modo avançado)</h4>
+    <p>Cada grupo de cor do simulador vira uma camada:</p>
+    <ul>
+      <li>Arraste o <b>slider</b> para reduzir a opacidade aos poucos.</li>
+      <li>Em <b>0%</b> (ou no botão 👁) o elemento some por completo.</li>
+      <li>Passe o mouse sobre uma camada para <b>destacá-la</b> das demais.</li>
+      <li><b>Restaurar</b> devolve tudo ao normal. Trocar de simulador também reinicia as camadas.</li>
+    </ul>
+    <p class="muted">Dica: oculte vetores ou rótulos para fazer perguntas aos alunos antes de revelar a resposta.</p>`,
+  sidebar: () => `
+    <h4>Catálogo</h4>
+    <ul>
+      <li>Os grupos por série são <b>recolhíveis</b> (clique no título do grupo).</li>
+      <li>Busque por tema, capítulo ou lei; <kbd>/</kbd> foca a busca.</li>
+      <li><kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> troca de simulador.</li>
+      <li>O botão <b>«</b> (ou ☰ no topo) recolhe todo o catálogo.</li>
+    </ul>`,
+  periodic: () => `
+    <h4>Tabela Periódica</h4>
+    <ul>
+      <li>Passe o mouse (ou toque) em um elemento para ver massa, período, grupo, estado e configuração eletrônica.</li>
+      <li>Use a <b>busca</b> por nome, símbolo ou número atômico.</li>
+      <li>Clique nas <b>categorias</b> da legenda para destacá-las.</li>
+      <li><kbd>Esc</kbd> fecha a tabela.</li>
+    </ul>`,
+};
+
+let infoAnchor = null;
+function hideInfo() {
+  infoPopEl.classList.add('hidden');
+  infoAnchor = null;
+}
+function showInfo(btn) {
+  const fn = HELP[btn.dataset.info];
+  if (!fn) return;
+  const sim = SIMS.find((s) => s.id === activeSimId) || SIMS[0];
+  infoPopEl.innerHTML = fn(sim);
+  infoPopEl.classList.remove('hidden');
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(340, window.innerWidth - 24);
+  infoPopEl.style.width = `${w}px`;
+  let left = r.left + r.width / 2 - w / 2;
+  left = Math.max(12, Math.min(window.innerWidth - w - 12, left));
+  let top = r.bottom + 10;
+  const h = infoPopEl.offsetHeight;
+  if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 10);
+  infoPopEl.style.left = `${left}px`;
+  infoPopEl.style.top = `${top}px`;
+  infoAnchor = btn;
+}
+document.addEventListener('click', (e) => {
+  const dot = e.target.closest?.('.info-dot');
+  if (dot) {
+    if (infoAnchor === dot) hideInfo(); else showInfo(dot);
+    return;
+  }
+  if (!e.target.closest?.('#info-pop')) hideInfo();
+});
+window.addEventListener('resize', hideInfo);
+
+/* ---------- Tabela periódica ---------- */
+const periodic = initPeriodicTable({ openBtn: periodicBtn });
 
 // Theme toggle (Dark Lab <-> Light Projector) persisted in localStorage
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem('fisicalab-theme', theme); } catch {}
+  try { localStorage.setItem('fisicalab-theme', theme); } catch { /* ignore */ }
   const isLight = theme === 'light';
   themeBtn.querySelector('.tool-icon').textContent = isLight ? '🌙' : '☀️';
   themeBtn.querySelector('.tool-label').textContent = isLight ? 'Escuro' : 'Projetor';
@@ -284,18 +468,22 @@ window.addEventListener('keydown', (e) => {
   const inInput = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
 
   if (e.key === 'Escape') {
+    hideInfo();
     if (document.body.classList.contains('presentation-mode')) setPresentationMode(false);
     if (inInput) e.target.blur();
     return;
   }
-  if (inInput) return;
+  if (inInput || e.ctrlKey || e.metaKey) return;
 
   if (e.key === '/') {
     e.preventDefault();
     searchEl.focus();
   } else if (e.key === 'f' || e.key === 'F') {
     setPresentationMode(!document.body.classList.contains('presentation-mode'));
+  } else if (e.key === 't' || e.key === 'T') {
+    periodic.toggle();
   } else if (e.key === ' ') {
+    if (periodic.isOpen()) return;
     const pauseCandidate = Array.from(actionsEl.querySelectorAll('button')).find((b) => /pausar|continuar/i.test(b.textContent));
     if (pauseCandidate) {
       e.preventDefault();
@@ -334,6 +522,8 @@ document.querySelectorAll('.year-tab').forEach((tab) => {
 function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
+  layerSys.tick();
+  frameCount++;
   if (activeInstance) {
     try {
       activeInstance.update(dt);
@@ -343,6 +533,7 @@ function loop(now) {
       activeInstance = null;
     }
   }
+  if (frameCount % 20 === 0) layersUI.refresh();
   requestAnimationFrame(loop);
 }
 

@@ -174,6 +174,7 @@ export const electricFieldSim = {
     canvas.addEventListener('contextmenu', onContext);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
 
     function update() {
       const { ex, ey, V } = fieldAndPotentialAt(state.probe.x, state.probe.y);
@@ -354,6 +355,7 @@ export const electricFieldSim = {
       canvas.removeEventListener('contextmenu', onContext);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     }
 
     return { update, draw, destroy };
