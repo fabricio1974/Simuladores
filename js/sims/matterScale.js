@@ -1,55 +1,128 @@
 import { addSlider, addSelect, addCheckbox, addButtonGroup, addInfoBox, setTelemetry, drawArrow } from '../ui.js';
+import { createCamera3D, drawSphere3D, renderScene3D } from '../engine3d.js';
 
-const ELEMENTS = {
+// Atom palette for 3D molecules
+const CPK = {
+  C:  { light: '#94a3b8', main: '#334155', dark: '#0f172a', r: 15, label: 'C' },
+  H:  { light: '#ffffff', main: '#e2e8f0', dark: '#64748b', r: 10, label: 'H' },
+  O:  { light: '#fca5a5', main: '#ef4444', dark: '#7f1d1d', r: 15, label: 'O' },
+  Na: { light: '#d8b4fe', main: '#a855f7', dark: '#581c87', r: 16, label: 'Na⁺' },
+  Cl: { light: '#86efac', main: '#22c55e', dark: '#14532d', r: 20, label: 'Cl⁻' },
+  Cu: { light: '#fdba74', main: '#d97745', dark: '#7c2d12', r: 16, label: 'Cu' },
+  Au: { light: '#fef08a', main: '#eab308', dark: '#713f12', r: 17, label: 'Au' },
+  Si: { light: '#bfdbfe', main: '#64748b', dark: '#1e293b', r: 15, label: 'Si' },
+};
+
+const MATERIALS = {
   Cu: {
-    symbol: 'Cu', name: 'Cobre', Z: 29, N: 34, A: 63,
-    shells: [2, 8, 18, 1],
-    type: 'Condutor Metálico (FCC)',
-    color: '#d97745', shine: '#f5b084',
-    latticeType: 'fcc', latticeA: '0,361 nm',
-    density: '8,96 g/cm³',
-    freeElectrons: true,
-    descMacro: 'Fio metálico de cobre puro usado em instalações elétricas pela alta densidade de elétrons livres.',
+    key: 'Cu', name: 'Cobre (Fio Elétrico)', formula: 'Cu', focusAtom: 'Cobre', symbol: 'Cu',
+    Z: 29, N: 34, A: 63, shells: [2, 8, 18, 1],
+    type: 'Condutor Metálico (Rede FCC)', color: '#d97745', shine: '#f5b084',
+    density: '8,96 g/cm³', latticeA: '0,361 nm', freeElectrons: true,
+    macroKind: 'metal', microKind: 'grains', molKind: 'metal3d',
+    descMacro: 'Fio metálico de cobre puro usado em instalações elétricas devido ao "mar de elétrons" livres que facilita a corrente.',
+    descMicro: 'Grãos policristalinos de cobre. Contornos entre grãos espalham elétrons e influenciam a resistividade (2ª Lei de Ohm).',
+    descMol: 'Rede metálica cúbica 3D de cátions Cu⁺ vibrando com a temperatura, imersos em elétrons livres de condução.',
+  },
+  Water: {
+    key: 'Water', name: 'Água (H₂O)', formula: 'H₂O', focusAtom: 'Oxigênio (da água)', symbol: 'O',
+    Z: 8, N: 8, A: 16, shells: [2, 6],
+    type: 'Líquido Molecular Polar', color: '#0ea5e9', shine: '#bae6fd',
+    density: '1,00 g/cm³', latticeA: '0,096 nm (O–H)', freeElectrons: false,
+    macroKind: 'water', microKind: 'hbonds', molKind: 'water3d',
+    descMacro: 'Gota de água líquida. Apesar de neutra no total, suas moléculas são dipolos elétricos permanentes!',
+    descMicro: 'Rede dinâmica de pontes de hidrogênio: o polo negativo (O) atrai os polos positivos (H) de moléculas vizinhas.',
+    descMol: 'Molécula angular 3D (104,5°) de H₂O com dipolo elétrico (δ⁻ no Oxigênio, δ⁺ nos Hidrogênios). Ative o Campo E⃗ para vê-la girar e se alinhar!',
+  },
+  Salt: {
+    key: 'Salt', name: 'Sal de Cozinha (NaCl)', formula: 'NaCl', focusAtom: 'Sódio (do sal)', symbol: 'Na',
+    Z: 11, N: 12, A: 23, shells: [2, 8, 1],
+    type: 'Cristal Iônico (Cúbico)', color: '#cbd5e1', shine: '#ffffff',
+    density: '2,16 g/cm³', latticeA: '0,564 nm', freeElectrons: false,
+    macroKind: 'salt', microKind: 'saltCubes', molKind: 'nacl3d',
+    descMacro: 'Cristal de sal de cozinha (cloreto de sódio). Sólido é isolante elétrico, mas dissolvido em água libera íons condutores!',
+    descMicro: 'Microcristais cúbicos empilhados. A forma cúbica macroscópica do sal reflete diretamente sua rede iônica atômica.',
+    descMol: 'Rede cristalina iônica 3D alternando cátions Na⁺ (roxo) e ânions Cl⁻ (verde) fortemente ligados por atração eletrostática.',
+  },
+  Wood: {
+    key: 'Wood', name: 'Madeira (Celulose)', formula: '(C₆H₁₀O₅)ₙ', focusAtom: 'Carbono (da celulose)', symbol: 'C',
+    Z: 6, N: 6, A: 12, shells: [2, 4],
+    type: 'Biopolímero Isolante', color: '#92400e', shine: '#d97706',
+    density: '0,70 g/cm³', latticeA: '1,03 nm (celobiose)', freeElectrons: false,
+    macroKind: 'wood', microKind: 'woodFibers', molKind: 'cellulose3d',
+    descMacro: 'Madeira seca é um isolante elétrico natural formado por fibras orgânicas ricas em celulose e lignina.',
+    descMicro: 'Feixes de microfibras vegetais e vasos condutores de seiva. Quando úmida, os sais dissolvidos na água a tornam condutora.',
+    descMol: 'Cadeia 3D de celulose: anéis hexagonais de glicose (Carbono + Oxigênio + grupos −OH) unidos em longas fibras rígidas.',
+  },
+  Soap: {
+    key: 'Soap', name: 'Sabão (Estearato de Sódio)', formula: 'C₁₇H₃₅COONa', focusAtom: 'Carbono (do sabão)', symbol: 'C',
+    Z: 6, N: 6, A: 12, shells: [2, 4],
+    type: 'Tensoativo Anfifílico', color: '#f472b6', shine: '#fbcfe8',
+    density: '1,05 g/cm³', latticeA: '~2,5 nm (molécula)', freeElectrons: false,
+    macroKind: 'soap', microKind: 'micelle', molKind: 'soap3d',
+    descMacro: 'Barra de sabão e espuma. Suas moléculas possuem uma ponta que ama água (polar) e outra que ama gordura (apolar).',
+    descMicro: 'Micela de sabão em ação: as caudas apolares prendem a gotícula de óleo/sujeira no centro, enquanto as cabeças polares interagem com a água!',
+    descMol: 'Molécula anfifílica 3D: cabeça polar carregada (−COO⁻ Na⁺, hidrofílica) ligada a uma longa cauda apolar em zigue-zague (hidrofóbica).',
+  },
+  Plastic: {
+    key: 'Plastic', name: 'Plástico (Polietileno)', formula: '(−CH₂−CH₂−)ₙ', focusAtom: 'Carbono (do plástico)', symbol: 'C',
+    Z: 6, N: 6, A: 12, shells: [2, 4],
+    type: 'Polímero Isolante Elétrico', color: '#38bdf8', shine: '#e0f2fe',
+    density: '0,94 g/cm³', latticeA: '0,25 nm (monômero)', freeElectrons: false,
+    macroKind: 'plastic', microKind: 'polymerWeb', molKind: 'polyethylene3d',
+    descMacro: 'Plástico polietileno (usado para encapar fios elétricos): excelente isolante porque todos os elétrons estão presos em ligações covalentes.',
+    descMicro: 'Longas cadeias poliméricas emaranhadas como fios de espaguete, dando flexibilidade e resistência ao material.',
+    descMol: 'Cadeia carbônica 3D em zigue-zague (−CH₂−CH₂−)ₙ sem elétrons livres. Mesmo aplicando Campo E⃗, não há corrente elétrica!',
   },
   Au: {
-    symbol: 'Au', name: 'Ouro', Z: 79, N: 118, A: 197,
-    shells: [2, 8, 18, 32, 18, 1],
-    type: 'Metal Nobre (FCC)',
-    color: '#eab308', shine: '#fef08a',
-    latticeType: 'fcc', latticeA: '0,408 nm',
-    density: '19,3 g/cm³',
-    freeElectrons: true,
-    descMacro: 'Lâmina finíssima de ouro — usada por Rutherford (1911) para descobrir o núcleo atômico.',
-  },
-  C: {
-    symbol: 'C', name: 'Carbono (Grafite)', Z: 6, N: 6, A: 12,
-    shells: [2, 4],
-    type: 'Semimetal / Rede Hexagonal',
-    color: '#64748b', shine: '#cbd5e1',
-    latticeType: 'hex', latticeA: '0,246 nm',
-    density: '2,26 g/cm³',
-    freeElectrons: true,
-    descMacro: 'Folhas hexagonais de carbono (grafeno empilhado), base da química orgânica e condutor bidimensional.',
+    key: 'Au', name: 'Ouro (Lâmina de Rutherford)', formula: 'Au', focusAtom: 'Ouro', symbol: 'Au',
+    Z: 79, N: 118, A: 197, shells: [2, 8, 18, 32, 18, 1],
+    type: 'Metal Nobre (FCC)', color: '#eab308', shine: '#fef08a',
+    density: '19,3 g/cm³', latticeA: '0,408 nm', freeElectrons: true,
+    macroKind: 'metal', microKind: 'grains', molKind: 'metal3d',
+    descMacro: 'Lâmina finíssima de ouro — usada por Rutherford (1911) com partículas alfa para descobrir o núcleo atômico.',
+    descMicro: 'Grãos metálicos extremamente maleáveis de ouro puro (pode ser batido em folhas de poucos centenas de átomos).',
+    descMol: 'Rede cúbica 3D de átomos pesados de Ouro (Z=79) com mar de elétrons livres.',
   },
   Si: {
-    symbol: 'Si', name: 'Silício', Z: 14, N: 14, A: 28,
-    shells: [2, 8, 4],
-    type: 'Semicondutor (Cúbica Diamante)',
-    color: '#475569', shine: '#93c5fd',
-    latticeType: 'diamond', latticeA: '0,543 nm',
-    density: '2,33 g/cm³',
-    freeElectrons: false,
-    descMacro: 'Cristal semicondutor com ligações covalentes, base de microchips e painéis solares (efeito fotoelétrico).',
+    key: 'Si', name: 'Silício (Chip / Painel Solar)', formula: 'Si', focusAtom: 'Silício', symbol: 'Si',
+    Z: 14, N: 14, A: 28, shells: [2, 8, 4],
+    type: 'Semicondutor Cristalino', color: '#475569', shine: '#93c5fd',
+    density: '2,33 g/cm³', latticeA: '0,543 nm', freeElectrons: false,
+    macroKind: 'metal', microKind: 'grains', molKind: 'silicon3d',
+    descMacro: 'Pastilha (wafer) de silício: semicondutor essencial em microchips e células fotovoltaicas.',
+    descMicro: 'Cristal de silício ultrapuro com defeitos controlados (dopagem) para conduzir corrente sob demanda.',
+    descMol: 'Rede tetraédrica 3D de átomos de Silício com 4 ligações covalentes cada.',
   },
   H: {
-    symbol: 'H', name: 'Hidrogênio', Z: 1, N: 0, A: 1,
-    shells: [1],
-    type: 'Gás Molecular (H₂)',
-    color: '#38bdf8', shine: '#bae6fd',
-    latticeType: 'gas', latticeA: '0,074 nm (H–H)',
-    density: '0,09 kg/m³',
-    freeElectrons: false,
-    descMacro: 'Elemento mais simples e abundante do Universo: 1 próton no núcleo e 1 elétron na eletrosfera.',
+    key: 'H', name: 'Hidrogênio (Gás H₂)', formula: 'H₂', focusAtom: 'Hidrogênio', symbol: 'H',
+    Z: 1, N: 0, A: 1, shells: [1],
+    type: 'Gás Molecular Simples', color: '#38bdf8', shine: '#bae6fd',
+    density: '0,09 kg/m³', latticeA: '0,074 nm (H–H)', freeElectrons: false,
+    macroKind: 'gas', microKind: 'gasCloud', molKind: 'h2_3d',
+    descMacro: 'Gás hidrogênio: o elemento mais simples e abundante do Universo (combustível das estrelas via fusão nuclear).',
+    descMicro: 'Moléculas diatômicas H₂ movendo-se em alta velocidade pela agitação térmica.',
+    descMol: 'Molécula diatômica 3D de H₂: dois prótons compartilhando um par de elétrons em ligação covalente.',
+  },
+  Glass: {
+    key: 'Glass', name: 'Vidro (Sílica SiO₂)', formula: 'SiO₂', focusAtom: 'Silício (do vidro)', symbol: 'Si',
+    Z: 14, N: 14, A: 28, shells: [2, 8, 4],
+    type: 'Sólido Amorfo Isolante', color: '#94a3b8', shine: '#e0f2fe',
+    density: '2,50 g/cm³', latticeA: '0,162 nm (Si–O)', freeElectrons: false,
+    macroKind: 'plastic', microKind: 'polymerWeb', molKind: 'glass3d',
+    descMacro: 'Vidro comum (sílica fundida): sólido amorfo transparente e excelente isolante elétrico (usado em eletrização por atrito!).',
+    descMicro: 'Estrutura amorfa (sem padrão cristalino de longo alcance), o que permite a passagem uniforme da luz visível.',
+    descMol: 'Rede 3D desordenada de tetraedros SiO₄ ligados por átomos de Oxigênio — sem elétrons livres de condução.',
+  },
+  Graphite: {
+    key: 'Graphite', name: 'Grafite (Lápis / Grafeno)', formula: 'C', focusAtom: 'Carbono (do grafite)', symbol: 'C',
+    Z: 6, N: 6, A: 12, shells: [2, 4],
+    type: 'Semimetal Condutor (Camadas)', color: '#475569', shine: '#cbd5e1',
+    density: '2,26 g/cm³', latticeA: '0,142 nm (C–C)', freeElectrons: true,
+    macroKind: 'metal', microKind: 'grains', molKind: 'graphite3d',
+    descMacro: 'Grafite de lápis: embora feito só de Carbono (não-metal), conduz eletricidade graças aos elétrons livres entre suas camadas!',
+    descMicro: 'Lâminas microscópicas empilhadas que deslizam facilmente umas sobre as outras (por isso o lápis risca o papel!).',
+    descMol: 'Folhas hexagonais 3D de grafeno empilhadas com elétrons π deslocalizados que se movem livremente sob Campo E⃗.',
   },
 };
 
@@ -59,66 +132,301 @@ const SCALE_LEVELS = [
     title: 'Escala Macroscópica',
     force: 'Eletromagnética (coesão) + Gravidade',
     energy: '~0,025 eV (térmica ambiente)',
-    analogy: 'Objetos visíveis a olho nu: fios, moedas e lâminas.',
-    physics: 'A matéria parece contínua e homogênea. Propriedades como resistência elétrica, massa específica e brilho emergem da estrutura microscópica.',
+    analogy: 'Objetos do cotidiano visíveis a olho nu.',
   },
   {
-    id: 'grains', label: '2. Grãos (10⁻⁵ m)', exp: -5.0, min: -3.8, max: -7.0,
-    title: 'Escala Microscópica (Grãos Cristalinos)',
+    id: 'micro', label: '2. Micro (10⁻⁵ m)', exp: -5.0, min: -3.8, max: -7.0,
+    title: 'Escala Microscópica (Fibras / Micelas / Grãos)',
+    force: 'Eletromagnética (forças intermoleculares)',
+    energy: '~0,05 – 1 eV',
+    analogy: 'Espessura de um fio de cabelo (~70 μm) a uma célula.',
+  },
+  {
+    id: 'molecule', label: '3. Molécula 3D (10⁻⁹ m)', exp: -8.8, min: -7.0, max: -9.6,
+    title: 'Escala Nanométrica (Moléculas & Redes 3D)',
     force: 'Eletromagnética (ligações químicas)',
-    energy: '~0,1 – 1 eV',
-    analogy: 'Comparável à espessura de um fio de cabelo (~70 μm) ou uma célula.',
-    physics: 'Metais reais são policristalinos: formados por domínios (grãos). Contornos de grão espalham elétrons e aumentam a resistividade (2ª Lei de Ohm).',
-  },
-  {
-    id: 'lattice', label: '3. Rede (10⁻⁹ m)', exp: -8.8, min: -7.0, max: -9.6,
-    title: 'Escala Nanométrica (Rede Cristalina)',
-    force: 'Eletromagnética (ligações metálicas/covalentes)',
     energy: '~1 – 10 eV',
-    analogy: 'Largura da dupla hélice do DNA (~2 nm) e transistores modernos.',
-    physics: 'Íons vibram ao redor de posições fixas (agitação térmica). Em condutores, elétrons de valência formam um "mar de elétrons" que gera corrente sob campo E⃗.',
+    analogy: 'Largura do DNA (~2 nm). Arraste para girar a molécula em 3D!',
   },
   {
-    id: 'atom', label: '4. Átomo (10⁻¹⁰ m)', exp: -10.2, min: -9.6, max: -11.4,
-    title: 'Escala Atômica (Eletrosfera)',
+    id: 'atom', label: '4. Átomo 3D (10⁻¹⁰ m)', exp: -10.2, min: -9.6, max: -11.4,
+    title: 'Escala Atômica (Eletrosfera 3D)',
     force: 'Eletromagnética (Atração de Coulomb)',
     energy: '~10 eV – 10 keV',
-    analogy: '1 Ångström (10⁻¹⁰ m): cabem ~10 milhões de átomos lado a lado em 1 mm.',
-    physics: 'Elétrons ocupam níveis quantizados de energia (Bohr) ou nuvens de probabilidade (Quântica). Saltos entre níveis emitem ou absorvem fótons (ΔE = h·f).',
+    analogy: '1 Ångström (10⁻¹⁰ m). Clique no átomo para excitar com fóton!',
   },
   {
     id: 'void', label: '5. Vazio (10⁻¹² m)', exp: -12.3, min: -11.4, max: -13.7,
     title: 'O Grande Vazio Intra-atômico',
     force: 'Eletromagnética (Campo Nuclear)',
     energy: '~10 keV – 1 MeV',
-    analogy: 'Se o átomo fosse um estádio de 100 m, o núcleo teria ~1 mm no centro!',
-    physics: 'Mais de 99,9999999999% do volume do átomo é espaço vazio permeado por campos eletromagnéticos. Rutherford provou isso com partículas alfa na lâmina de ouro.',
+    analogy: 'Se o átomo fosse um estádio (100 m), o núcleo seria 1 grão de areia (1 mm)!',
   },
   {
-    id: 'nucleus', label: '6. Núcleo (10⁻¹⁴ m)', exp: -14.5, min: -13.7, max: -15.2,
-    title: 'Escala Nuclear (Prótons e Nêutrons)',
+    id: 'nucleus', label: '6. Núcleo 3D (10⁻¹⁴ m)', exp: -14.5, min: -13.7, max: -15.2,
+    title: 'Escala Nuclear 3D (Prótons e Nêutrons)',
     force: 'Nuclear Forte (residual) vs. Repulsão Elétrica',
     energy: '~1 – 100 MeV',
-    analogy: '100.000× menor que o átomo, mas concentra > 99,97% de toda a sua massa!',
-    physics: 'Prótons (+e) se repelem eletricamente, mas a Força Nuclear Forte (curtíssimo alcance, ~2 fm) vence a repulsão e mantém prótons e nêutrons unidos (R = R₀·A¹/³).',
+    analogy: 'Concentra > 99,97% da massa do átomo! Arraste para girar em 3D.',
   },
   {
-    id: 'nucleon', label: '7. Quarks (10⁻¹⁵ m)', exp: -15.8, min: -15.2, max: -16.8,
-    title: 'Escala Subnuclear (Quarks e Glúons)',
-    force: 'Força Forte (QCD — Carga de Cor)',
+    id: 'nucleon', label: '7. Quarks 3D (10⁻¹⁵ m)', exp: -15.8, min: -15.2, max: -16.8,
+    title: 'Escala Subnuclear 3D (Quarks e Glúons)',
+    force: 'Força Nuclear Forte (QCD — Carga de Cor)',
     energy: '~1 GeV',
-    analogy: 'Interior de 1 único próton ou nêutron (~0,84 fm de raio).',
-    physics: 'Prótons (uud) e nêutrons (udd) são compostos por 3 quarks de valência ligados por glúons. A energia dos glúons gera ~99% da massa do próton (E = mc²)!',
+    analogy: 'Interior de 1 próton ou nêutron (~0,84 fm). Arraste para girar em 3D!',
   },
   {
-    id: 'standard', label: '8. Fundamental (10⁻¹⁸ m)', exp: -17.6, min: -16.8, max: -18.0,
+    id: 'standard', label: '8. Modelo Padrão (10⁻¹⁸ m)', exp: -17.6, min: -16.8, max: -18.0,
     title: 'Partículas Fundamentais (Modelo Padrão)',
-    force: 'Todas as 4 Forças Fundamentais (Forte, EM, Fraca, Gravidade)',
+    force: 'As 4 Forças Fundamentais (Forte, EM, Fraca, Gravidade)',
     energy: '> 100 GeV (escala do LHC)',
-    analogy: 'Limite atual de resolução experimental — sem subestrutura conhecida.',
-    physics: 'Quarks e léptons (como o elétron) comportam-se como excitações pontuais de campos quânticos fundamentais, interagindo via bósons mediadores (g, γ, W±, Z⁰) e Higgs.',
+    analogy: 'Clique em qualquer partícula da tabela para ver seus detalhes!',
   },
 ];
+
+const STANDARD_CELLS = [
+  { r: 0, c: 0, sym: 'u', name: 'Quark Up', q: '+2/3 e', mass: '2,2 MeV/c²', role: 'Compõe prótons (uud) e nêutrons (udd).', col: '#a855f7' },
+  { r: 0, c: 1, sym: 'c', name: 'Quark Charm', q: '+2/3 e', mass: '1,28 GeV/c²', role: '2ª geração, produzido em colisores.', col: '#a855f7' },
+  { r: 0, c: 2, sym: 't', name: 'Quark Top', q: '+2/3 e', mass: '173 GeV/c²', role: 'Partícula elementar mais pesada conhecida.', col: '#a855f7' },
+  { r: 0, c: 3, sym: 'g', name: 'Glúon', q: '0', mass: '0', role: 'Mediador da Força Nuclear Forte (liga quarks).', col: '#f97316' },
+  { r: 0, c: 4, sym: 'H⁰', name: 'Bóson de Higgs', q: '0', mass: '125 GeV/c²', role: 'Campo que confere massa às partículas elementares.', col: '#eab308' },
+
+  { r: 1, c: 0, sym: 'd', name: 'Quark Down', q: '−1/3 e', mass: '4,7 MeV/c²', role: 'Compõe prótons (uud) e nêutrons (udd).', col: '#a855f7' },
+  { r: 1, c: 1, sym: 's', name: 'Quark Strange', q: '−1/3 e', mass: '96 MeV/c²', role: 'Presente em káons e raios cósmicos.', col: '#a855f7' },
+  { r: 1, c: 2, sym: 'b', name: 'Quark Bottom', q: '−1/3 e', mass: '4,18 GeV/c²', role: '3ª geração, usado para estudar assimetria matéria/antimatéria.', col: '#a855f7' },
+  { r: 1, c: 3, sym: 'γ', name: 'Fóton', q: '0', mass: '0', role: 'Mediador da Força Eletromagnética (luz, ondas de rádio, raios X).', col: '#f97316' },
+
+  { r: 2, c: 0, sym: 'e⁻', name: 'Elétron', q: '−1 e', mass: '0,511 MeV/c²', role: 'Forma a eletrosfera dos átomos e a corrente elétrica!', col: '#10b981' },
+  { r: 2, c: 1, sym: 'μ⁻', name: 'Múon', q: '−1 e', mass: '105,7 MeV/c²', role: 'Primo pesado do elétron, chega à Terra via raios cósmicos.', col: '#10b981' },
+  { r: 2, c: 2, sym: 'τ⁻', name: 'Tau', q: '−1 e', mass: '1,78 GeV/c²', role: 'Lépton carregado mais pesado e instável.', col: '#10b981' },
+  { r: 2, c: 3, sym: 'Z⁰', name: 'Bóson Z', q: '0', mass: '91,2 GeV/c²', role: 'Mediador neutro da Força Nuclear Fraca.', col: '#f97316' },
+
+  { r: 3, c: 0, sym: 'νₑ', name: 'Neutrino (e)', q: '0', mass: '< 1 eV/c²', role: 'Atravessa a Terra quase sem interagir; emitido no decaimento β.', col: '#10b981' },
+  { r: 3, c: 1, sym: 'ν_μ', name: 'Neutrino (μ)', q: '0', mass: '< 0,17 MeV', role: 'Associado ao múon na interação fraca.', col: '#10b981' },
+  { r: 3, c: 2, sym: 'ν_τ', name: 'Neutrino (τ)', q: '0', mass: '< 18 MeV', role: 'Associado ao lépton tau.', col: '#10b981' },
+  { r: 3, c: 3, sym: 'W±', name: 'Bóson W', q: '±1 e', mass: '80,4 GeV/c²', role: 'Muda o sabor dos quarks (transforma nêutron em próton no decaimento β).', col: '#f97316' },
+];
+
+// Build 3D molecular geometry for each everyday material
+function buildMolecule3D(kind, mat) {
+  const atoms = [];
+  const bonds = [];
+  const addA = (spec, x, y, z, extra = {}) => {
+    atoms.push({ ...spec, x, y, z, ...extra });
+    return atoms.length - 1;
+  };
+
+  if (kind === 'water3d') {
+    // Cluster of 3 water molecules, central one big & clear with 104.5 deg angle
+    const o0 = addA({ ...CPK.O, r: 28, label: 'O (δ⁻)' }, 0, -18, 0, { glow: true });
+    const ang = (104.5 * Math.PI) / 180;
+    const d = 78;
+    const h1 = addA({ ...CPK.H, r: 18, label: 'H (δ⁺)' }, -Math.sin(ang / 2) * d, -18 + Math.cos(ang / 2) * d, 0);
+    const h2 = addA({ ...CPK.H, r: 18, label: 'H (δ⁺)' }, Math.sin(ang / 2) * d, -18 + Math.cos(ang / 2) * d, 0);
+    bonds.push({ i: o0, j: h1, width: 7, color: 'rgba(226,232,240,0.8)' });
+    bonds.push({ i: o0, j: h2, width: 7, color: 'rgba(226,232,240,0.8)' });
+
+    // 2 neighboring H2O molecules linked by dashed-look faint H-bonds
+    const o1 = addA({ ...CPK.O, r: 18, label: 'O' }, -145, 75, -45);
+    const h1a = addA({ ...CPK.H, r: 11, label: 'H' }, -180, 105, -25);
+    const h1b = addA({ ...CPK.H, r: 11, label: 'H' }, -115, 108, -60);
+    bonds.push({ i: o1, j: h1a, width: 4 }, { i: o1, j: h1b, width: 4 }, { i: h1, j: o1, width: 2, color: 'rgba(56,189,248,0.45)' });
+
+    const o2 = addA({ ...CPK.O, r: 18, label: 'O' }, 145, 72, 48);
+    const h2a = addA({ ...CPK.H, r: 11, label: 'H' }, 182, 98, 28);
+    const h2b = addA({ ...CPK.H, r: 11, label: 'H' }, 118, 105, 68);
+    bonds.push({ i: o2, j: h2a, width: 4 }, { i: o2, j: h2b, width: 4 }, { i: h2, j: o2, width: 2, color: 'rgba(56,189,248,0.45)' });
+  } else if (kind === 'nacl3d') {
+    // 3x3x3 cubic NaCl ionic crystal
+    const step = 62;
+    const idxMap = new Map();
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iy = -1; iy <= 1; iy++) {
+        for (let iz = -1; iz <= 1; iz++) {
+          const isNa = (ix + iy + iz + 6) % 2 === 0;
+          const id = addA(isNa ? CPK.Na : CPK.Cl, ix * step, iy * step, iz * step);
+          idxMap.set(`${ix},${iy},${iz}`, id);
+        }
+      }
+    }
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iy = -1; iy <= 1; iy++) {
+        for (let iz = -1; iz <= 1; iz++) {
+          const id = idxMap.get(`${ix},${iy},${iz}`);
+          if (ix < 1) bonds.push({ i: id, j: idxMap.get(`${ix + 1},${iy},${iz}`), width: 2.5, color: 'rgba(148,163,184,0.35)' });
+          if (iy < 1) bonds.push({ i: id, j: idxMap.get(`${ix},${iy + 1},${iz}`), width: 2.5, color: 'rgba(148,163,184,0.35)' });
+          if (iz < 1) bonds.push({ i: id, j: idxMap.get(`${ix},${iy},${iz + 1}`), width: 2.5, color: 'rgba(148,163,184,0.35)' });
+        }
+      }
+    }
+  } else if (kind === 'cellulose3d') {
+    // Cellobiose (2 linked glucose rings forming wood cellulose chain!)
+    const ringOffsets = [-95, 75];
+    let prevBridgeC = null;
+    ringOffsets.forEach((ox, rIdx) => {
+      const flip = rIdx % 2 === 0 ? 1 : -1;
+      const r = 46;
+      const ringIds = [];
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2;
+        const x = ox + Math.cos(ang) * r;
+        const y = Math.sin(ang) * r * 0.72 * flip;
+        const z = (k % 2 === 0 ? 12 : -12) * flip; // chair conformation!
+        const isRingO = k === 5;
+        const id = addA(isRingO ? CPK.O : CPK.C, x, y, z);
+        ringIds.push(id);
+        // Add -OH groups on carbons 1, 2, 3
+        if (!isRingO && (k === 1 || k === 2 || k === 4)) {
+          const ohO = addA({ ...CPK.O, r: 12 }, x + Math.cos(ang) * 34, y + Math.sin(ang) * 34 * flip, z + 18 * flip);
+          const ohH = addA({ ...CPK.H, r: 8 }, x + Math.cos(ang) * 52, y + Math.sin(ang) * 52 * flip, z + 26 * flip);
+          bonds.push({ i: id, j: ohO, width: 4 }, { i: ohO, j: ohH, width: 3 });
+        }
+      }
+      for (let k = 0; k < 6; k++) {
+        bonds.push({ i: ringIds[k], j: ringIds[(k + 1) % 6], width: 5, color: 'rgba(203,213,225,0.75)' });
+      }
+      if (prevBridgeC !== null) {
+        const bridgeO = addA(CPK.O, (ringOffsets[0] + ringOffsets[1]) / 2, 0, 8);
+        bonds.push({ i: prevBridgeC, j: bridgeO, width: 5 }, { i: bridgeO, j: ringIds[3], width: 5 });
+      }
+      prevBridgeC = ringIds[0];
+    });
+  } else if (kind === 'soap3d') {
+    // Amphiphilic soap molecule: hydrophobic zigzag hydrocarbon tail (10 C) + hydrophilic polar head (-COO- Na+)
+    let prevC = null;
+    const nCarbons = 10;
+    for (let k = 0; k < nCarbons; k++) {
+      const x = -185 + k * 34;
+      const y = (k % 2 === 0 ? -16 : 16);
+      const z = Math.sin(k * 0.6) * 14;
+      const cId = addA(CPK.C, x, y, z);
+      if (prevC !== null) bonds.push({ i: prevC, j: cId, width: 5 });
+      prevC = cId;
+      // Add H atoms on non-head carbons
+      if (k < nCarbons - 1) {
+        const dir = k % 2 === 0 ? -1 : 1;
+        const h1 = addA({ ...CPK.H, r: 8.5 }, x, y + dir * 24, z + 18);
+        const h2 = addA({ ...CPK.H, r: 8.5 }, x, y + dir * 24, z - 18);
+        bonds.push({ i: cId, j: h1, width: 3 }, { i: cId, j: h2, width: 3 });
+      }
+    }
+    // Polar Carboxylate Head (-COO- and Na+)
+    const lastX = -185 + (nCarbons - 1) * 34;
+    const oTop = addA({ ...CPK.O, r: 17, label: 'O⁻' }, lastX + 32, -22, 12, { glow: true });
+    const oBot = addA({ ...CPK.O, r: 17, label: 'O' }, lastX + 32, 34, -10, { glow: true });
+    const naIon = addA({ ...CPK.Na, r: 18, label: 'Na⁺' }, lastX + 76, -12, 16, { glow: true });
+    bonds.push({ i: prevC, j: oTop, width: 5, doubleBond: true }, { i: prevC, j: oBot, width: 5 });
+    bonds.push({ i: oTop, j: naIon, width: 2.5, color: 'rgba(168,85,247,0.55)' });
+  } else if (kind === 'polyethylene3d') {
+    // Zigzag insulating polymer (-CH2-CH2-)n
+    let prevC = null;
+    for (let k = 0; k < 10; k++) {
+      const x = -175 + k * 39;
+      const y = k % 2 === 0 ? -20 : 20;
+      const z = (k % 3 - 1) * 14;
+      const cId = addA(CPK.C, x, y, z);
+      if (prevC !== null) bonds.push({ i: prevC, j: cId, width: 5.5 });
+      prevC = cId;
+      const dir = k % 2 === 0 ? -1 : 1;
+      const h1 = addA({ ...CPK.H, r: 9.5 }, x, y + dir * 27, z + 21);
+      const h2 = addA({ ...CPK.H, r: 9.5 }, x, y + dir * 27, z - 21);
+      bonds.push({ i: cId, j: h1, width: 3.5 }, { i: cId, j: h2, width: 3.5 });
+    }
+  } else if (kind === 'glass3d') {
+    // Amorphous SiO2 linked SiO4 tetrahedra
+    const centers = [[-85, -20, 15], [15, 25, -25], [105, -25, 20]];
+    const siIds = [];
+    centers.forEach(([cx, cy, cz], idx) => {
+      const si = addA({ ...CPK.Si, r: 16, label: 'Si' }, cx, cy, cz);
+      siIds.push(si);
+      const offsets = [[36, 30, 28], [-34, 32, -24], [28, -36, -26], [-30, -28, 30]];
+      offsets.forEach(([ox, oy, oz], k) => {
+        if (idx > 0 && k === 3) return;
+        const o = addA({ ...CPK.O, r: 12, label: 'O' }, cx + ox, cy + oy, cz + oz);
+        bonds.push({ i: si, j: o, width: 4.2 });
+      });
+    });
+    // Bridging oxygens between Si centers
+    const b1 = addA({ ...CPK.O, r: 13, label: 'O' }, -35, 6, -5);
+    const b2 = addA({ ...CPK.O, r: 13, label: 'O' }, 62, 0, -2);
+    bonds.push({ i: siIds[0], j: b1, width: 4.5 }, { i: b1, j: siIds[1], width: 4.5 });
+    bonds.push({ i: siIds[1], j: b2, width: 4.5 }, { i: b2, j: siIds[2], width: 4.5 });
+  } else if (kind === 'graphite3d') {
+    // Two stacked hexagonal graphene sheets
+    const r = 42;
+    for (const layerY of [-55, 55]) {
+      const centers = [[-65, 0], [65, 0], [0, 72], [0, -72]];
+      const pts = [];
+      for (const [cx, cz] of centers) {
+        for (let k = 0; k < 6; k++) {
+          const ang = (k / 6) * Math.PI * 2;
+          const x = Math.round(cx + Math.cos(ang) * r);
+          const z = Math.round(cz + Math.sin(ang) * r);
+          if (!pts.some((p) => Math.hypot(p.x - x, p.z - z) < 12)) {
+            const id = addA({ ...CPK.C, r: 13, label: 'C' }, x, layerY, z);
+            pts.push({ id, x, z });
+          }
+        }
+      }
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          if (Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z) < r * 1.18) {
+            bonds.push({ i: pts[i].id, j: pts[j].id, width: 4.2, color: 'rgba(148,163,184,0.68)' });
+          }
+        }
+      }
+    }
+  } else if (kind === 'silicon3d') {
+    // Diamond-cubic tetrahedral unit of Silicon
+    const center = addA(CPK.Si, 0, 0, 0);
+    const dirs = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+    dirs.forEach(([dx, dy, dz]) => {
+      const n1 = addA(CPK.Si, dx * 62, dy * 62, dz * 62);
+      bonds.push({ i: center, j: n1, width: 5 });
+      // Secondary neighbors
+      const n2 = addA({ ...CPK.Si, r: 12 }, dx * 124, dy * 62, dz * 62);
+      const n3 = addA({ ...CPK.Si, r: 12 }, dx * 62, dy * 124, dz * 62);
+      bonds.push({ i: n1, j: n2, width: 3.5 }, { i: n1, j: n3, width: 3.5 });
+    });
+  } else if (kind === 'h2_3d') {
+    // 3 diatomic H2 molecules in 3D space
+    const pairs = [
+      [[-36, 0, 0], [36, 0, 0], 26],
+      [[-120, -75, -55], [-80, -45, -35], 16],
+      [[95, 65, 50], [135, 90, 25], 16],
+    ];
+    for (const [p1, p2, r] of pairs) {
+      const a = addA({ ...CPK.H, r, label: 'H' }, p1[0], p1[1], p1[2], { glow: r > 20 });
+      const b = addA({ ...CPK.H, r, label: 'H' }, p2[0], p2[1], p2[2], { glow: r > 20 });
+      bonds.push({ i: a, j: b, width: r > 20 ? 8 : 4.5, color: 'rgba(186,230,253,0.8)' });
+    }
+  } else {
+    // Metallic 3x3x3 3D Lattice (Cu / Au)
+    const spec = mat.symbol === 'Au' ? CPK.Au : CPK.Cu;
+    const step = 66;
+    const idxMap = new Map();
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iy = -1; iy <= 1; iy++) {
+        for (let iz = -1; iz <= 1; iz++) {
+          const id = addA({ ...spec, label: `${spec.label}⁺` }, ix * step, iy * step, iz * step);
+          idxMap.set(`${ix},${iy},${iz}`, id);
+        }
+      }
+    }
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iy = -1; iy <= 1; iy++) {
+        for (let iz = -1; iz <= 1; iz++) {
+          const id = idxMap.get(`${ix},${iy},${iz}`);
+          if (ix < 1) bonds.push({ i: id, j: idxMap.get(`${ix + 1},${iy},${iz}`), width: 2, color: 'rgba(148,163,184,0.22)' });
+          if (iy < 1) bonds.push({ i: id, j: idxMap.get(`${ix},${iy + 1},${iz}`), width: 2, color: 'rgba(148,163,184,0.22)' });
+          if (iz < 1) bonds.push({ i: id, j: idxMap.get(`${ix},${iy},${iz + 1}`), width: 2, color: 'rgba(148,163,184,0.22)' });
+        }
+      }
+    }
+  }
+  return { atoms, bonds };
+}
 
 function formatScale(exp) {
   const meters = Math.pow(10, exp);
@@ -151,99 +459,89 @@ export const matterScaleSim = {
   id: 'matter-scale',
   year: 3,
   yearLabel: '3º Ano • Física Moderna & Eletricidade',
-  cap: 'Caps. 1, 19 e 20 — Estrutura da Matéria e Partículas',
-  title: 'Estrutura da Matéria: Viagem pelas Escalas',
-  desc: 'Explore 16 ordens de grandeza — do fio de cobre macroscópico (10⁻² m) aos elétrons, núcleo atômico, quarks e Modelo Padrão (10⁻¹⁸ m). Use o scroll do mouse ou os controles para mergulhar na matéria.',
+  cap: 'Caps. 1, 19 e 20 — Estrutura da Matéria em Escalas 3D',
+  title: 'Estrutura da Matéria: Viagem 3D pelas Escalas',
+  desc: 'Compare materiais cotidianos (Água, Sal, Madeira, Sabão, Plástico, Cobre, Ouro) de 10⁻² m até 10⁻¹⁸ m. Arraste para girar moléculas, átomos, núcleos e quarks em 3D, ou clique na régua inferior para dar zoom.',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
-      elementKey: 'Cu',
-      logScale: -2.0,
-      targetLogScale: -2.0,
-      atomModel: 'quantum', // 'bohr' | 'quantum'
-      nucleonType: 'proton', // 'proton' | 'neutron'
-      temperature: 300, // K
+      matKey: 'Soap',
+      logScale: -8.8, // Starts right on 3D Molecule view so students immediately see 3D everyday molecules!
+      targetLogScale: -8.8,
+      atomModel: 'quantum',
+      nucleonType: 'proton',
+      temperature: 300,
       showForces: true,
       electricField: false,
       showLabels: true,
       playing: true,
       autoTour: false,
       t: 0,
-      photonEvent: null, // { phase, progress, color, emitted }
-      // Pre-seeded deterministic particles
+      photonEvent: null,
+      draggingRuler: false,
+      selectedParticle: STANDARD_CELLS[0],
       grains: [],
       nucleons: [],
       freeElectrons: [],
-      gasMolecules: [],
+      mol3D: { atoms: [], bonds: [] },
     };
 
-    // Deterministic seeded PRNG for stable Voronoi grains & nucleons
+    // Ruler hit-test region at bottom of canvas
+    const isOverRuler = (mx, my) => my >= canvas.height - 46 && mx >= 18 && mx <= canvas.width - 18;
+
+    // 3D Orbital Camera (disabled when clicking the bottom ruler or Standard Model table)
+    const cam = createCamera3D(canvas, {
+      rotX: 0.32,
+      rotY: 0.4,
+      autoSpin: 0.28,
+      focal: 680,
+      canDrag: (mx, my) => !isOverRuler(mx, my) && state.logScale > -16.8,
+    });
+
+    // Deterministic seeded PRNG
     let seed = 1337;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
+    const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 
-    // Generate crystal grain seeds
     for (let i = 0; i < 24; i++) {
-      state.grains.push({
-        x: 0.08 + rand() * 0.84,
-        y: 0.08 + rand() * 0.84,
-        angle: rand() * Math.PI,
-        shade: (rand() - 0.5) * 28,
-      });
+      state.grains.push({ x: 0.08 + rand() * 0.84, y: 0.08 + rand() * 0.84, angle: rand() * Math.PI, shade: (rand() - 0.5) * 28 });
     }
-
-    // Generate free electrons for lattice view
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 32; i++) {
       state.freeElectrons.push({
-        x: rand(),
-        y: rand(),
-        vx: (rand() - 0.5) * 0.25,
-        vy: (rand() - 0.5) * 0.25,
+        x: (rand() - 0.5) * 220,
+        y: (rand() - 0.5) * 220,
+        z: (rand() - 0.5) * 220,
+        vx: (rand() - 0.5) * 90,
+        vy: (rand() - 0.5) * 90,
+        vz: (rand() - 0.5) * 90,
       });
     }
 
-    // Generate H2 gas molecules
-    for (let i = 0; i < 22; i++) {
-      state.gasMolecules.push({
-        x: rand(),
-        y: rand(),
-        vx: (rand() - 0.5) * 0.3,
-        vy: (rand() - 0.5) * 0.3,
-        rot: rand() * Math.PI * 2,
-        vrot: (rand() - 0.5) * 3,
-      });
-    }
+    function rebuildMaterial() {
+      const mat = MATERIALS[state.matKey];
+      state.mol3D = buildMolecule3D(mat.molKind, mat);
 
-    function rebuildNucleons() {
-      const el = ELEMENTS[state.elementKey];
-      const total = Math.min(el.A, 48); // Visual cap for clean 3D cluster readability
-      const protonsVis = el.A === 1 ? 1 : Math.max(1, Math.round((el.Z / el.A) * total));
+      // Rebuild 3D Nucleus for focus atom
+      const total = Math.min(mat.A, 48);
+      const protonsVis = mat.A === 1 ? 1 : Math.max(1, Math.round((mat.Z / mat.A) * total));
       const list = [];
-      let s = el.Z * 97 + el.A * 13;
+      let s = mat.Z * 97 + mat.A * 13;
       const r2 = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-
-      // Fibonacci sphere packing in layers
       for (let i = 0; i < total; i++) {
-        const isProton = i < protonsVis;
         if (total === 1) {
           list.push({ x: 0, y: 0, z: 0, isProton: true, phase: 0 });
         } else {
-          const frac = (i + 0.5) / total;
-          const shellR = Math.cbrt(frac) * 1.0;
+          const shellR = Math.cbrt((i + 0.5) / total);
           const phi = Math.acos(1 - 2 * ((i * 0.6180339887) % 1));
           const theta = 2 * Math.PI * i * 0.38196601125;
           list.push({
             x: shellR * Math.sin(phi) * Math.cos(theta),
             y: shellR * Math.sin(phi) * Math.sin(theta),
             z: shellR * Math.cos(phi),
-            isProton,
+            isProton: i < protonsVis,
             phase: r2() * Math.PI * 2,
           });
         }
       }
-      // Interleave protons and neutrons spatially
       for (let i = list.length - 1; i > 0; i--) {
         const j = Math.floor(r2() * (i + 1));
         const tmp = list[i].isProton;
@@ -252,7 +550,7 @@ export const matterScaleSim = {
       }
       state.nucleons = list;
     }
-    rebuildNucleons();
+    rebuildMaterial();
 
     // --- Action buttons ---
     const tourBtn = document.createElement('button');
@@ -260,7 +558,7 @@ export const matterScaleSim = {
     tourBtn.textContent = '▶ Viagem Automática';
     tourBtn.onclick = () => {
       state.autoTour = !state.autoTour;
-      if (state.autoTour && state.logScale <= -17.5) {
+      if (state.autoTour && state.logScale <= -17.3) {
         state.logScale = -2.0;
         state.targetLogScale = -2.0;
       }
@@ -269,14 +567,14 @@ export const matterScaleSim = {
 
     const photonBtn = document.createElement('button');
     photonBtn.className = 'btn';
-    photonBtn.textContent = '✨ Excitar Átomo (Fóton)';
+    photonBtn.textContent = '✨ Excitar Átomo';
     photonBtn.onclick = () => {
       state.autoTour = false;
       tourBtn.textContent = '▶ Viagem Automática';
       if (state.targetLogScale > -9.6 || state.targetLogScale < -11.4) {
         state.targetLogScale = -10.2;
       }
-      state.photonEvent = { progress: 0, excited: false, emitted: false };
+      state.photonEvent = { progress: 0 };
     };
 
     const pauseBtn = document.createElement('button');
@@ -289,7 +587,30 @@ export const matterScaleSim = {
 
     actionsEl.append(tourBtn, photonBtn, pauseBtn);
 
-    // --- Controls panel ---
+    // --- Controls ---
+    addSelect(controlsEl, {
+      label: 'Material do Cotidiano / Elemento',
+      value: state.matKey,
+      options: [
+        { value: 'Soap', label: '🧼 Sabão (Estearato — Anfifílica)' },
+        { value: 'Wood', label: '🪵 Madeira (Celulose — Isolante)' },
+        { value: 'Water', label: '💧 Água (H₂O — Dipolo Polar)' },
+        { value: 'Salt', label: '🧂 Sal de Cozinha (NaCl — Iônico)' },
+        { value: 'Plastic', label: '🧴 Plástico (Polietileno — Isolante)' },
+        { value: 'Glass', label: '🪟 Vidro (Sílica SiO₂ — Amorfo)' },
+        { value: 'Graphite', label: '✏️ Grafite (C — Condutor em Folhas)' },
+        { value: 'Cu', label: '🔌 Cobre (Cu — Condutor Metálico)' },
+        { value: 'Au', label: '🥇 Ouro (Au — Lâmina de Rutherford)' },
+        { value: 'Si', label: '💻 Silício (Si — Semicondutor)' },
+        { value: 'H', label: '🎈 Hidrogênio (H₂ — Gás Simples)' },
+      ],
+      onChange: (v) => {
+        state.matKey = v;
+        rebuildMaterial();
+        refreshInfoBox();
+      },
+    });
+
     const zoomSlider = addSlider(controlsEl, {
       label: 'Escala de Zoom (10ˣ m)',
       min: -18.0, max: -2.0, step: 0.05, value: state.logScale,
@@ -304,7 +625,7 @@ export const matterScaleSim = {
     const scaleBtns = addButtonGroup(controlsEl, {
       label: 'Saltar para Escala',
       columns: 2,
-      value: 'macro',
+      value: 'molecule',
       options: SCALE_LEVELS.map((l) => ({ value: l.id, label: l.label })),
       onChange: (id) => {
         const lv = SCALE_LEVELS.find((x) => x.id === id);
@@ -316,25 +637,8 @@ export const matterScaleSim = {
       },
     });
 
-    addSelect(controlsEl, {
-      label: 'Material / Elemento Químico',
-      value: state.elementKey,
-      options: [
-        { value: 'Cu', label: 'Cobre (²⁹Cu) — Condutor Metálico' },
-        { value: 'Au', label: 'Ouro (⁷⁹Au) — Lâmina de Rutherford' },
-        { value: 'C', label: 'Carbono (⁶C) — Grafite / Orgânico' },
-        { value: 'Si', label: 'Silício (¹⁴Si) — Semicondutor' },
-        { value: 'H', label: 'Hidrogênio (¹H) — Átomo Mais Simples' },
-      ],
-      onChange: (v) => {
-        state.elementKey = v;
-        rebuildNucleons();
-        refreshInfoBox();
-      },
-    });
-
     addButtonGroup(controlsEl, {
-      label: 'Representação Atômica',
+      label: 'Modelo Atômico (10⁻¹⁰ m)',
       columns: 2,
       value: state.atomModel,
       options: [
@@ -368,7 +672,7 @@ export const matterScaleSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Aplicar Campo Elétrico E⃗ (corrente)',
+      label: 'Aplicar Campo Elétrico E⃗ externo',
       checked: state.electricField,
       onChange: (v) => { state.electricField = v; },
     });
@@ -384,20 +688,40 @@ export const matterScaleSim = {
 
     function refreshInfoBox() {
       const lv = getLevelForExp(state.logScale);
-      const el = ELEMENTS[state.elementKey];
+      const mat = MATERIALS[state.matKey];
       lastLevelId = lv.id;
       scaleBtns.setActive(lv.id);
+
+      let body = '';
+      if (lv.id === 'macro') body = mat.descMacro;
+      else if (lv.id === 'micro') body = mat.descMicro;
+      else if (lv.id === 'molecule') body = mat.descMol;
+      else if (lv.id === 'atom') body = `Átomo em foco: <strong>${mat.focusAtom} (${mat.symbol})</strong> com ${mat.Z} elétrons em ${mat.shells.length} camada(s). Clique no átomo para excitar um elétron!`;
+      else if (lv.id === 'void') body = 'Mais de 99,9999999999% do átomo é espaço vazio permeado por campos eletromagnéticos.';
+      else if (lv.id === 'nucleus') body = `Núcleo de <strong>${mat.focusAtom}</strong> (${mat.Z}p⁺ + ${mat.N}n⁰). A Força Nuclear Forte vence a repulsão entre prótons.`;
+      else if (lv.id === 'nucleon') body = 'Prótons (uud) e nêutrons (udd) são formados por 3 quarks confinados por glúons (energia dos glúons gera ~99% da massa!).';
+      else body = `Selecionada: <strong>${state.selectedParticle.name} (${state.selectedParticle.sym})</strong> — ${state.selectedParticle.role}`;
+
       infoBox.innerHTML = `
         <h4>${lv.title}</h4>
-        <p>${lv.id === 'macro' ? el.descMacro : lv.physics}</p>
-        <div class="meta-row"><span>Força dominante:</span><strong>${lv.force}</strong></div>
-        <div class="meta-row"><span>Energia típica:</span><strong>${lv.energy}</strong></div>
-        <div class="meta-row"><span>Analogia:</span><span>${lv.analogy}</span></div>
+        <p>${body}</p>
+        <div class="meta-row"><span>Força:</span><strong>${lv.force}</strong></div>
+        <div class="meta-row"><span>Energia:</span><strong>${lv.energy}</strong></div>
+        <div class="meta-row"><span>Dica:</span><span>${lv.analogy}</span></div>
       `;
     }
     refreshInfoBox();
 
-    // Mouse wheel zooming on canvas
+    // --- Interactive Canvas Listeners (Wheel, Ruler Drag, Click Atom, Click Standard Model) ---
+    const updateRulerFromX = (mx) => {
+      const rx = 28;
+      const rw = canvas.width - 56;
+      const frac = Math.max(0, Math.min(1, (mx - rx) / rw));
+      state.autoTour = false;
+      tourBtn.textContent = '▶ Viagem Automática';
+      state.targetLogScale = -2.0 - frac * 16.0;
+    };
+
     const onWheel = (e) => {
       e.preventDefault();
       state.autoTour = false;
@@ -405,11 +729,71 @@ export const matterScaleSim = {
       const delta = e.deltaY > 0 ? 0.45 : -0.45;
       state.targetLogScale = Math.max(-18.0, Math.min(-2.0, state.targetLogScale - delta));
     };
+
+    const onPointerDown = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+      if (isOverRuler(mx, my)) {
+        state.draggingRuler = true;
+        updateRulerFromX(mx);
+        return;
+      }
+
+      // Click on Standard Model table cells at 10^-17 .. 10^-18
+      if (state.logScale < -16.6) {
+        const tx = 355, ty = 56, cellW = 84, cellH = 54, gap = 8;
+        for (const cell of STANDARD_CELLS) {
+          const x = tx + cell.c * (cellW + gap);
+          const y = ty + cell.r * (cellH + gap);
+          if (mx >= x && mx <= x + cellW && my >= y && my <= y + cellH) {
+            state.selectedParticle = cell;
+            refreshInfoBox();
+            return;
+          }
+        }
+      }
+    };
+
+    const onPointerMove = (e) => {
+      if (!state.draggingRuler) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      updateRulerFromX(mx);
+    };
+
+    const onPointerUp = (e) => {
+      if (state.draggingRuler) {
+        state.draggingRuler = false;
+        return;
+      }
+      // If it was a short click (not a 3D drag) at Atomic scale, fire photon excitation!
+      if (e.target !== canvas) return;
+      if (cam.movedDist < 6 && state.logScale <= -9.5 && state.logScale >= -11.5) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+        if (!isOverRuler(mx, my)) {
+          state.photonEvent = { progress: 0 };
+        }
+      }
+    };
+
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
 
     function update(dt) {
-      if (state.playing) {
-        state.t += dt;
+      if (state.playing) state.t += dt;
+
+      // Water dipole aligns gently with external E field if enabled!
+      if (state.electricField && state.matKey === 'Water' && state.logScale < -7.0 && state.logScale > -9.6 && !cam.dragging) {
+        cam.rotY += (0 - cam.rotY) * Math.min(1, dt * 3.5);
+        cam.rotX += (0 - cam.rotX) * Math.min(1, dt * 3.5);
+      } else {
+        cam.update(dt, state.playing);
       }
 
       if (state.autoTour) {
@@ -421,7 +805,6 @@ export const matterScaleSim = {
         }
       }
 
-      // Smooth zoom interpolation
       const diff = state.targetLogScale - state.logScale;
       if (Math.abs(diff) > 0.002) {
         state.logScale += diff * Math.min(1, dt * 6.5);
@@ -431,47 +814,39 @@ export const matterScaleSim = {
       }
 
       const lv = getLevelForExp(state.logScale);
-      if (lv.id !== lastLevelId) {
-        refreshInfoBox();
-      }
+      if (lv.id !== lastLevelId) refreshInfoBox();
 
-      // Update free electrons (lattice scale)
+      // Update 3D free conduction electrons
       if (state.playing) {
         const thermalV = Math.sqrt(state.temperature / 300);
-        const drift = state.electricField && ELEMENTS[state.elementKey].freeElectrons ? 0.35 : 0;
+        const mat = MATERIALS[state.matKey];
+        const driftX = state.electricField && mat.freeElectrons ? 130 : 0;
         for (const fe of state.freeElectrons) {
-          fe.x += (fe.vx * thermalV + drift) * dt;
+          fe.x += (fe.vx * thermalV + driftX) * dt;
           fe.y += fe.vy * thermalV * dt;
-          if (fe.x > 1) fe.x -= 1;
-          if (fe.x < 0) fe.x += 1;
-          if (fe.y > 1) fe.y -= 1;
-          if (fe.y < 0) fe.y += 1;
-        }
-        for (const m of state.gasMolecules) {
-          m.x += m.vx * thermalV * dt;
-          m.y += m.vy * thermalV * dt;
-          m.rot += m.vrot * dt;
-          if (m.x > 0.96 || m.x < 0.04) m.vx *= -1;
-          if (m.y > 0.94 || m.y < 0.06) m.vy *= -1;
+          fe.z += fe.vz * thermalV * dt;
+          if (fe.x > 120) fe.x -= 240;
+          if (fe.x < -120) fe.x += 240;
+          if (fe.y > 120) fe.y -= 240;
+          if (fe.y < -120) fe.y += 240;
+          if (fe.z > 120) fe.z -= 240;
+          if (fe.z < -120) fe.z += 240;
         }
       }
 
-      // Photon excitation timeline
       if (state.photonEvent && state.playing) {
-        state.photonEvent.progress += dt * 0.55;
-        if (state.photonEvent.progress >= 1.8) {
-          state.photonEvent = null;
-        }
+        state.photonEvent.progress += dt * 0.58;
+        if (state.photonEvent.progress >= 1.8) state.photonEvent = null;
       }
 
-      const el = ELEMENTS[state.elementKey];
-      const rNucleus = 1.2 * Math.cbrt(el.A);
+      const mat = MATERIALS[state.matKey];
+      const rNucleus = 1.2 * Math.cbrt(mat.A);
       setTelemetry(telemetryEl, [
         ['Escala', formatScale(state.logScale)],
-        ['Elemento', `${el.name} (Z=${el.Z}, A=${el.A})`],
-        ['Nível', lv.title.split(' ')[0] + ' ' + (lv.title.split(' ')[1] || '')],
+        ['Material', `${mat.name} (${mat.formula})`],
+        ['Foco Atômico', `${mat.symbol} (Z=${mat.Z}, A=${mat.A})`],
         ['R núcleo', `${rNucleus.toFixed(2)} fm`],
-        ['Carga elem.', 'e = 1,60×10⁻¹⁹ C'],
+        ['Interação', 'Arraste = girar 3D | Scroll = zoom'],
       ]);
     }
 
@@ -479,7 +854,7 @@ export const matterScaleSim = {
     // LAYER RENDERERS
     // =========================================================================
 
-    function drawMacroLayer(alpha, w, h, el) {
+    function drawMacroLayer(alpha, w, h, mat) {
       ctx.save();
       ctx.globalAlpha = alpha;
       const zoomFactor = Math.pow(10, (-2.0 - state.logScale) * 0.65);
@@ -487,77 +862,134 @@ export const matterScaleSim = {
       ctx.scale(zoomFactor, zoomFactor);
       ctx.translate(-w / 2, -h / 2);
 
-      if (el.symbol === 'H') {
-        // Pressurized glass cylinder of H2 gas
-        const grad = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, 240);
-        grad.addColorStop(0, 'rgba(56, 189, 248, 0.25)');
+      const cx = w / 2, cy = h / 2;
+
+      if (mat.macroKind === 'water') {
+        const grad = ctx.createRadialGradient(cx - 40, cy - 40, 12, cx, cy, 155);
+        grad.addColorStop(0, '#e0f2fe');
+        grad.addColorStop(0.35, '#38bdf8');
+        grad.addColorStop(0.85, '#0369a1');
+        grad.addColorStop(1, '#082f49');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 150);
+        ctx.bezierCurveTo(cx + 125, cy - 20, cx + 145, cy + 135, cx, cy + 135);
+        ctx.bezierCurveTo(cx - 145, cy + 135, cx - 125, cy - 20, cx, cy - 150);
+        ctx.fill();
+      } else if (mat.macroKind === 'salt') {
+        // 3D-looking crystalline salt cube
+        const s = 105;
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+        ctx.fillRect(cx - s, cy - s + 25, s * 1.6, s * 1.6);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.beginPath();
+        ctx.moveTo(cx - s, cy - s + 25);
+        ctx.lineTo(cx - s + 48, cy - s - 22);
+        ctx.lineTo(cx + s * 0.6 + 48, cy - s - 22);
+        ctx.lineTo(cx + s * 0.6, cy - s + 25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+        ctx.beginPath();
+        ctx.moveTo(cx + s * 0.6, cy - s + 25);
+        ctx.lineTo(cx + s * 0.6 + 48, cy - s - 22);
+        ctx.lineTo(cx + s * 0.6 + 48, cy + s * 0.6 - 22);
+        ctx.lineTo(cx + s * 0.6, cy + s * 0.6 + 25);
+        ctx.closePath();
+        ctx.fill();
+      } else if (mat.macroKind === 'wood') {
+        const bw = 480, bh = 185, bx = cx - bw / 2, by = cy - bh / 2;
+        const grad = ctx.createLinearGradient(bx, by, bx, by + bh);
+        grad.addColorStop(0, '#78350f');
+        grad.addColorStop(0.5, '#b45309');
+        grad.addColorStop(1, '#451a03');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 14);
+        ctx.fill();
+        // Wood grain curves
+        ctx.strokeStyle = 'rgba(69, 26, 3, 0.48)';
+        ctx.lineWidth = 2.5;
+        for (let k = 0; k < 14; k++) {
+          const y0 = by + 12 + k * 13;
+          ctx.beginPath();
+          for (let x = bx + 6; x < bx + bw - 6; x += 20) {
+            const wy = y0 + Math.sin(x * 0.02 + k) * 6;
+            if (x === bx + 6) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+        }
+      } else if (mat.macroKind === 'soap') {
+        const bw = 340, bh = 175, bx = cx - bw / 2, by = cy - bh / 2;
+        const grad = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+        grad.addColorStop(0, '#fbcfe8');
+        grad.addColorStop(0.5, '#f472b6');
+        grad.addColorStop(1, '#be185d');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 48);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Floating soap bubbles
+        for (let i = 0; i < 12; i++) {
+          const bx2 = cx - 220 + ((i * 83) % 440);
+          const by2 = cy - 130 + ((i * 59) % 260) + Math.sin(state.t * 2 + i) * 6;
+          const br = 12 + (i % 4) * 7;
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
+          ctx.beginPath();
+          ctx.arc(bx2, by2, br, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else if (mat.macroKind === 'plastic') {
+        const bw = 420, bh = 180, bx = cx - bw / 2, by = cy - bh / 2;
+        const grad = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
+        grad.addColorStop(0.5, 'rgba(186, 230, 253, 0.25)');
+        grad.addColorStop(1, 'rgba(14, 165, 233, 0.45)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 22);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else if (mat.macroKind === 'gas') {
+        const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, 195);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
         grad.addColorStop(1, 'rgba(15, 23, 42, 0.05)');
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(w / 2, h / 2, 195, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 175, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(186, 230, 253, 0.5)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+        ctx.lineWidth = 2;
         ctx.stroke();
-
-        // Swirling subtle mist
-        for (let i = 0; i < 40; i++) {
-          const ang = state.t * 0.4 + i * 0.6;
-          const r = 30 + ((i * 37) % 150);
-          ctx.fillStyle = 'rgba(186, 230, 253, 0.16)';
-          ctx.beginPath();
-          ctx.arc(w / 2 + Math.cos(ang) * r, h / 2 + Math.sin(ang * 1.1) * r * 0.7, 14, 0, Math.PI * 2);
-          ctx.fill();
-        }
       } else {
-        // Metallic bar / wire / wafer with realistic specular sheen
-        const barW = 540;
-        const barH = 190;
-        const bx = (w - barW) / 2;
-        const by = (h - barH) / 2;
-
+        // Metallic bar (Cu / Au / Si)
+        const barW = 500, barH = 175, bx = cx - barW / 2, by = cy - barH / 2;
         const grad = ctx.createLinearGradient(bx, by, bx, by + barH);
         grad.addColorStop(0, '#1e293b');
-        grad.addColorStop(0.22, el.color);
-        grad.addColorStop(0.45, el.shine);
-        grad.addColorStop(0.75, el.color);
+        grad.addColorStop(0.24, mat.color);
+        grad.addColorStop(0.46, mat.shine);
+        grad.addColorStop(0.76, mat.color);
         grad.addColorStop(1, '#0f172a');
-
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.roundRect(bx, by, barW, barH, 24);
         ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Brushed surface texture lines
-        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-        ctx.lineWidth = 1;
-        for (let y = by + 12; y < by + barH - 10; y += 7) {
-          ctx.beginPath();
-          ctx.moveTo(bx + 15, y);
-          ctx.lineTo(bx + barW - 15, y);
-          ctx.stroke();
-        }
-
-        // Cross-section ellipse on left end
-        ctx.fillStyle = el.color;
-        ctx.beginPath();
-        ctx.ellipse(bx + 20, h / 2, 22, barH / 2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = el.shine;
-        ctx.lineWidth = 2;
-        ctx.stroke();
       }
 
-      // Target reticle pointing into the microscopic world
+      // Zoom reticle
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1.8;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.arc(w / 2, h / 2, 34, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -565,369 +997,350 @@ export const matterScaleSim = {
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 14px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`Amostra de ${el.name} (${el.symbol}) — ${el.type}`, w / 2, h / 2 - 122);
+        ctx.fillText(`${mat.name} (${mat.formula}) — ${mat.type}`, cx, cy - 135);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '12px JetBrains Mono, monospace';
-        ctx.fillText(`ρ = ${el.density}  •  Amplie o zoom para ver os grãos cristalinos`, w / 2, h / 2 + 128);
+        ctx.fillText(`ρ = ${mat.density}  •  Use o scroll ou clique na régua para mergulhar`, cx, cy + 150);
       }
       ctx.restore();
     }
 
-    function drawGrainsLayer(alpha, w, h, el) {
+    function drawMicroLayer(alpha, w, h, mat) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      const zoomFactor = Math.pow(10, (-5.0 - state.logScale) * 0.45);
-      ctx.translate(w / 2, h / 2);
-      ctx.scale(zoomFactor, zoomFactor);
-      ctx.translate(-w / 2, -h / 2);
+      const cx = w / 2, cy = h / 2;
 
-      if (el.symbol === 'H') {
-        // Microscopic view of H2 gas cloud
-        for (const m of state.gasMolecules) {
-          const mx = m.x * w;
-          const my = m.y * h;
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      if (mat.microKind === 'micelle') {
+        // Soap Micelle trapping an oil droplet in the center!
+        const oilGrad = ctx.createRadialGradient(cx - 15, cy - 15, 5, cx, cy, 62);
+        oilGrad.addColorStop(0, '#fef08a');
+        oilGrad.addColorStop(1, '#ca8a04');
+        ctx.fillStyle = oilGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 58, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#422006';
+        ctx.font = 'bold 12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Gordura', cx, cy - 3);
+        ctx.fillText('(apolar)', cx, cy + 12);
+
+        const count = 26;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + state.t * 0.25;
+          const x1 = cx + Math.cos(ang) * 60;
+          const y1 = cy + Math.sin(ang) * 60;
+          const x2 = cx + Math.cos(ang) * 142;
+          const y2 = cy + Math.sin(ang) * 142;
+
+          // Hydrophobic zigzag tail pointing into oil
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 2.5;
           ctx.beginPath();
-          ctx.arc(mx, my, 4, 0, Math.PI * 2);
-          ctx.fill();
+          for (let s = 0; s <= 6; s++) {
+            const f = s / 6;
+            const perp = (s % 2 === 0 ? 1 : -1) * 4;
+            const px = x1 + (x2 - x1) * f - Math.sin(ang) * perp;
+            const py = y1 + (y2 - y1) * f + Math.cos(ang) * perp;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+
+          // Hydrophilic polar head pointing outward to water
+          drawSphere3D(ctx, x2, y2, 11, '#fbcfe8', '#ec4899', '#831843', '−');
+        }
+        if (state.showLabels) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '12px JetBrains Mono, monospace';
+          ctx.fillText('ÁGUA (polar) ao redor da micela', cx, 42);
+        }
+      } else if (mat.microKind === 'woodFibers') {
+        // Microscopic plant cellulose fibers
+        for (let i = 0; i < 16; i++) {
+          const yBase = 55 + i * 26;
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(217, 119, 6, 0.55)' : 'rgba(180, 83, 9, 0.45)';
+          ctx.lineWidth = 14;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let x = 40; x <= w - 40; x += 24) {
+            const y = yBase + Math.sin(x * 0.015 + i * 0.9) * 10;
+            if (x === 40) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+        if (state.showLabels) {
+          ctx.fillStyle = '#fef3c7';
+          ctx.font = '600 13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Microfibras de Celulose (parede celular da madeira)', cx, 36);
+        }
+      } else if (mat.microKind === 'polymerWeb') {
+        // Entangled polymer spaghetti strands
+        for (let i = 0; i < 12; i++) {
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.45)' : 'rgba(129, 140, 248, 0.45)';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          for (let s = 0; s <= 24; s++) {
+            const x = 60 + (s / 24) * (w - 120);
+            const y = 70 + ((i * 47) % 340) + Math.sin(s * 0.6 + i * 1.4 + state.t * 0.8) * 38;
+            if (s === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+        if (state.showLabels) {
+          ctx.fillStyle = '#e8eefc';
+          ctx.font = '600 13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Cadeias poliméricas emaranhadas de Polietileno', cx, 36);
+        }
+      } else if (mat.microKind === 'hbonds') {
+        // Microscopic H2O clusters linked by dashed H-bonds
+        for (let i = 0; i < 16; i++) {
+          const x = 100 + (i % 4) * 195 + Math.sin(state.t * 1.5 + i) * 12;
+          const y = 95 + Math.floor(i / 4) * 98 + Math.cos(state.t * 1.3 + i) * 10;
+          drawSphere3D(ctx, x, y, 12, '#fca5a5', '#ef4444', '#7f1d1d', '');
+          drawSphere3D(ctx, x - 13, y + 11, 7, '#fff', '#e2e8f0', '#64748b', '');
+          drawSphere3D(ctx, x + 13, y + 11, 7, '#fff', '#e2e8f0', '#64748b', '');
+          if (i % 4 < 3) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(x + 18, y + 8);
+            ctx.lineTo(x + 175, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+        if (state.showLabels) {
+          ctx.fillStyle = '#e8eefc';
+          ctx.font = '600 13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Pontes de Hidrogênio entre moléculas de Água', cx, 36);
+        }
+      } else if (mat.microKind === 'saltCubes') {
+        for (let i = 0; i < 10; i++) {
+          const x = 110 + (i % 5) * 145;
+          const y = 135 + Math.floor(i / 5) * 185;
+          const sz = 52 + (i % 3) * 14;
+          ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - sz / 2, y - sz / 2, sz, sz);
+          ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+        }
+        if (state.showLabels) {
+          ctx.fillStyle = '#e8eefc';
+          ctx.font = '600 13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Microcristais Cúbicos de Cloreto de Sódio (NaCl)', cx, 36);
         }
       } else {
-        // Draw stylized polycrystalline grains (polygons around seed points)
-        const baseColor = el.symbol === 'Cu' ? [185, 105, 62] :
-                          el.symbol === 'Au' ? [202, 160, 28] :
-                          el.symbol === 'Si' ? [80, 105, 145] : [85, 95, 110];
-
+        // Polycrystalline metal grains
         for (let i = 0; i < state.grains.length; i++) {
           const g = state.grains[i];
-          const gx = g.x * w;
-          const gy = g.y * h;
-          const rad = 115;
-          const sides = 6 + (i % 3);
-
+          const gx = g.x * w, gy = g.y * h;
           ctx.beginPath();
-          for (let s = 0; s < sides; s++) {
-            const ang = g.angle + (s / sides) * Math.PI * 2;
-            const rr = rad * (0.78 + 0.25 * Math.sin(i * 3 + s * 2));
+          for (let s = 0; s < 7; s++) {
+            const ang = g.angle + (s / 7) * Math.PI * 2;
+            const rr = 95 * (0.78 + 0.22 * Math.sin(i * 3 + s * 2));
             const px = gx + Math.cos(ang) * rr;
             const py = gy + Math.sin(ang) * rr;
             if (s === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
           ctx.closePath();
-
-          const r = Math.max(0, Math.min(255, baseColor[0] + g.shade));
-          const gr = Math.max(0, Math.min(255, baseColor[1] + g.shade));
-          const b = Math.max(0, Math.min(255, baseColor[2] + g.shade));
-          ctx.fillStyle = `rgba(${r},${gr},${b},0.32)`;
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
-          // Crystal orientation hatching inside each grain
           ctx.save();
-          ctx.clip();
-          ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-          ctx.lineWidth = 1;
-          for (let k = -120; k <= 120; k += 12) {
-            const dx = Math.cos(g.angle) * 140;
-            const dy = Math.sin(g.angle) * 140;
-            const nx = -Math.sin(g.angle) * k;
-            const ny = Math.cos(g.angle) * k;
-            ctx.beginPath();
-            ctx.moveTo(gx + nx - dx, gy + ny - dy);
-            ctx.lineTo(gx + nx + dx, gy + ny + dy);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-      }
-
-      if (state.showLabels) {
-        ctx.fillStyle = '#e8eefc';
-        ctx.font = '600 13px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(
-          el.symbol === 'H' ? 'Gás H₂ em agitação térmica microscópica' : 'Domínios Policristalinos (Grãos e Contornos de Grão)',
-          w / 2, 42
-        );
-      }
-      ctx.restore();
-    }
-
-    function drawLatticeLayer(alpha, w, h, el) {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      const zoomFactor = Math.pow(10, (-8.8 - state.logScale) * 0.72);
-      ctx.translate(w / 2, h / 2);
-      ctx.scale(zoomFactor, zoomFactor);
-      ctx.translate(-w / 2, -h / 2);
-
-      const vibAmp = (state.temperature / 300) * 3.8;
-
-      if (el.latticeType === 'gas') {
-        // Diatomic H2 molecules bouncing
-        for (const m of state.gasMolecules) {
-          const mx = m.x * w;
-          const my = m.y * h;
-          const dx = Math.cos(m.rot) * 11;
-          const dy = Math.sin(m.rot) * 11;
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(mx - dx, my - dy);
-          ctx.lineTo(mx + dx, my + dy);
-          ctx.stroke();
-
-          for (const sign of [-1, 1]) {
-            const grad = ctx.createRadialGradient(mx + sign * dx - 3, my + sign * dy - 3, 2, mx + sign * dx, my + sign * dy, 12);
-            grad.addColorStop(0, '#e0f2fe');
-            grad.addColorStop(1, '#0284c7');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(mx + sign * dx, my + sign * dy, 11, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      } else {
-        // Crystal lattice nodes
-        const spacingX = el.latticeType === 'hex' ? 76 : 74;
-        const spacingY = el.latticeType === 'hex' ? 66 : 74;
-        const cols = 11;
-        const rows = 7;
-        const startX = w / 2 - ((cols - 1) * spacingX) / 2;
-        const startY = h / 2 - ((rows - 1) * spacingY) / 2;
-
-        const pts = [];
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const offsetX = el.latticeType === 'hex' && r % 2 === 1 ? spacingX / 2 : 0;
-            const phase = r * 1.7 + c * 2.3;
-            const vx = Math.sin(state.t * 8 + phase) * vibAmp;
-            const vy = Math.cos(state.t * 7.3 + phase * 1.3) * vibAmp;
-            const px = startX + c * spacingX + offsetX + vx;
-            const py = startY + r * spacingY + vy;
-            pts.push({ x: px, y: py, r, c });
-          }
-        }
-
-        // Bonds
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-        ctx.lineWidth = 2;
-        for (let i = 0; i < pts.length; i++) {
-          for (let j = i + 1; j < pts.length; j++) {
-            const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
-            if (d < spacingX * 1.15) {
-              ctx.beginPath();
-              ctx.moveTo(pts[i].x, pts[i].y);
-              ctx.lineTo(pts[j].x, pts[j].y);
-              ctx.stroke();
-            }
-          }
-        }
-
-        // Lattice ions
-        for (const p of pts) {
-          const grad = ctx.createRadialGradient(p.x - 5, p.y - 5, 2, p.x, p.y, 17);
-          grad.addColorStop(0, el.shine);
-          grad.addColorStop(0.7, el.color);
-          grad.addColorStop(1, '#1e293b');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+          ctx.globalAlpha = alpha * 0.28;
+          ctx.fillStyle = mat.color;
           ctx.fill();
-
-          if (el.freeElectrons) {
-            ctx.fillStyle = '#0f172a';
-            ctx.font = 'bold 11px JetBrains Mono, monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText('+', p.x, p.y);
-          }
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.32)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
         }
-
-        // Free conduction electron sea!
-        if (el.freeElectrons) {
-          for (const fe of state.freeElectrons) {
-            const fx = 60 + fe.x * (w - 120);
-            const fy = 40 + fe.y * (h - 80);
-            ctx.fillStyle = '#38bdf8';
-            ctx.shadowColor = '#38bdf8';
-            ctx.shadowBlur = 8;
-            ctx.beginPath();
-            ctx.arc(fx, fy, 4, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
-
-            if (state.electricField) {
-              drawArrow(ctx, fx, fy, fx + 14, fy, 'rgba(56, 189, 248, 0.65)', 1.3);
-            }
-          }
-        }
-
-        if (state.electricField && state.showForces) {
-          drawArrow(ctx, w - 130, 62, w - 210, 62, '#fbbf24', 3);
-          ctx.fillStyle = '#fbbf24';
-          ctx.font = 'bold 12px JetBrains Mono, monospace';
+        if (state.showLabels) {
+          ctx.fillStyle = '#e8eefc';
+          ctx.font = '600 13px Inter, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('Campo E⃗ (elétrons derivam →)', w - 170, 50);
+          ctx.fillText(`Grãos Policristalinos de ${mat.name}`, cx, 36);
         }
+      }
+      ctx.restore();
+    }
+
+    function drawMolecule3DLayer(alpha, w, h, mat) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const cx = w / 2, cy = h / 2 - 4;
+      const zoomScale = Math.pow(10, (-8.8 - state.logScale) * 0.55);
+      const vibAmp = (state.temperature / 300) * 2.8;
+
+      // Apply thermal vibration to atoms
+      const vibratedAtoms = state.mol3D.atoms.map((a, idx) => ({
+        ...a,
+        x: a.x + Math.sin(state.t * 8.5 + idx * 1.9) * vibAmp,
+        y: a.y + Math.cos(state.t * 7.8 + idx * 2.3) * vibAmp,
+        z: a.z + Math.sin(state.t * 8.1 + idx * 1.3) * vibAmp,
+      }));
+
+      // Include free conduction electrons in the same 3D space for metals!
+      const extraElectrons = mat.freeElectrons
+        ? state.freeElectrons.map((fe) => ({
+            x: fe.x, y: fe.y, z: fe.z,
+            r: 4.5, light: '#e0f2fe', main: '#38bdf8', dark: '#0284c7', glow: true,
+          }))
+        : [];
+
+      renderScene3D(ctx, cam, cx, cy, zoomScale, [...vibratedAtoms, ...extraElectrons], state.mol3D.bonds);
+
+      // External Electric Field overlay
+      if (state.electricField && state.showForces) {
+        drawArrow(ctx, w - 110, 62, w - 210, 62, '#fbbf24', 3);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        const msg = mat.freeElectrons
+          ? 'Campo E⃗ → Elétrons livres derivam (corrente!)'
+          : mat.key === 'Water'
+          ? 'Campo E⃗ → Dipolo H₂O gira e se alinha!'
+          : 'Campo E⃗ → Isolante (elétrons presos)';
+        ctx.fillText(msg, w - 165, 48);
       }
 
       if (state.showLabels) {
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`Rede Atômica de ${el.name} • Espaçamento a ≈ ${el.latticeA}`, w / 2, 34);
+        ctx.fillText(`Estrutura 3D: ${mat.name} (${mat.formula})  •  Arraste com o mouse para girar!`, cx, 32);
+        if (mat.key === 'Soap') {
+          const tailP = cam.project(-140, -52, 0, cx, cy, zoomScale);
+          const headP = cam.project(155, -52, 0, cx, cy, zoomScale);
+          ctx.font = 'bold 11px JetBrains Mono, monospace';
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillText('Cauda Apolar (gordura)', tailP.sx, tailP.sy);
+          ctx.fillStyle = '#f472b6';
+          ctx.fillText('Cabeça Polar (água)', headP.sx, headP.sy);
+        }
       }
       ctx.restore();
     }
 
-    function drawAtomLayer(alpha, w, h, el) {
+    function drawAtom3DLayer(alpha, w, h, mat) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      const zoomFactor = Math.pow(10, (-10.2 - state.logScale) * 0.72);
-      const cx = w / 2;
-      const cy = h / 2;
-      ctx.translate(cx, cy);
-      ctx.scale(zoomFactor, zoomFactor);
+      const cx = w / 2, cy = h / 2;
+      const zoomScale = Math.pow(10, (-10.2 - state.logScale) * 0.6);
 
-      const shells = el.shells;
-      const maxR = 190;
-      const minR = 46;
+      const shells = mat.shells;
+      const maxR = 175;
+      const minR = 52;
       const shellStep = shells.length > 1 ? (maxR - minR) / (shells.length - 1) : 0;
 
-      // Quantum probability cloud mode
+      // Quantum cloud glow
       if (state.atomModel === 'quantum') {
-        for (let s = shells.length - 1; s >= 0; s--) {
-          const r = shells.length === 1 ? 110 : minR + s * shellStep;
-          const grad = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r + 28);
-          grad.addColorStop(0, 'rgba(56, 189, 248, 0.0)');
-          grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.14)');
-          grad.addColorStop(0.82, 'rgba(129, 140, 248, 0.08)');
-          grad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(0, 0, r + 28, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        // Subtle 2p/3d orbital lobes for visual richness on Z > 2
-        if (el.Z > 2) {
-          ctx.save();
-          ctx.rotate(state.t * 0.18);
-          for (let k = 0; k < 2; k++) {
-            ctx.rotate(Math.PI / 2);
-            const lobeGrad = ctx.createRadialGradient(75, 0, 4, 75, 0, 68);
-            lobeGrad.addColorStop(0, 'rgba(129, 140, 248, 0.22)');
-            lobeGrad.addColorStop(1, 'rgba(129, 140, 248, 0)');
-            ctx.fillStyle = lobeGrad;
-            ctx.beginPath();
-            ctx.ellipse(75, 0, 65, 34, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.beginPath();
-            ctx.ellipse(-75, 0, 65, 34, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
-        }
+        const grad = ctx.createRadialGradient(cx, cy, 20, cx, cy, (maxR + 30) * zoomScale);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.04)');
+        grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.16)');
+        grad.addColorStop(0.85, 'rgba(129, 140, 248, 0.09)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, (maxR + 30) * zoomScale, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Draw shells and electrons
-      const shellNames = ['K', 'L', 'M', 'N', 'O', 'P'];
+      // Draw 3D tilted orbital ellipses and collect electrons for z-sorting
+      const drawItems = [{
+        z: 0,
+        draw: () => {
+          const np = cam.project(0, 0, 0, cx, cy, zoomScale);
+          drawSphere3D(ctx, np.sx, np.sy, 11 * np.scale * zoomScale, '#fef08a', '#ef4444', '#7f1d1d', '');
+        },
+      }];
+
       shells.forEach((count, sIdx) => {
-        const r = shells.length === 1 ? 110 : minR + sIdx * shellStep;
-        ctx.strokeStyle = state.atomModel === 'bohr' ? 'rgba(56, 189, 248, 0.38)' : 'rgba(56, 189, 248, 0.16)';
+        const r = shells.length === 1 ? 112 : minR + sIdx * shellStep;
+        const tiltX = (sIdx * 0.55) % Math.PI;
+        const tiltZ = (sIdx * 0.85) % Math.PI;
+
+        // Draw 3D ring path
+        ctx.strokeStyle = state.atomModel === 'bohr' ? 'rgba(56, 189, 248, 0.35)' : 'rgba(56, 189, 248, 0.16)';
         ctx.lineWidth = state.atomModel === 'bohr' ? 1.5 : 1;
-        if (state.atomModel === 'quantum') ctx.setLineDash([4, 6]);
         ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        if (state.showLabels && state.atomModel === 'bohr') {
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = '11px JetBrains Mono, monospace';
-          ctx.textAlign = 'left';
-          ctx.fillText(`${shellNames[sIdx]} (${count}e⁻)`, r + 6, -4);
+        for (let k = 0; k <= 48; k++) {
+          const a = (k / 48) * Math.PI * 2;
+          const lx = Math.cos(a) * r;
+          const ly = Math.sin(a) * r * Math.cos(tiltX);
+          const lz = Math.sin(a) * r * Math.sin(tiltX);
+          const rx = lx * Math.cos(tiltZ) - ly * Math.sin(tiltZ);
+          const ry = lx * Math.sin(tiltZ) + ly * Math.cos(tiltZ);
+          const p = cam.project(rx, ry, lz, cx, cy, zoomScale);
+          if (k === 0) ctx.moveTo(p.sx, p.sy);
+          else ctx.lineTo(p.sx, p.sy);
         }
+        ctx.stroke();
 
-        // Electrons on this shell
-        const speed = (1.6 / (sIdx + 1)) * (sIdx % 2 === 0 ? 1 : -1);
+        const speed = (1.55 / (sIdx + 1)) * (sIdx % 2 === 0 ? 1 : -1);
         for (let eIdx = 0; eIdx < count; eIdx++) {
-          let er = r;
-          // Photon excitation jumps the outermost electron to r + 34 temporarily
-          const isExcitedElectron =
+          const isExcited =
             state.photonEvent &&
             sIdx === shells.length - 1 &&
             eIdx === 0 &&
             state.photonEvent.progress > 0.5 &&
             state.photonEvent.progress < 1.25;
-          if (isExcitedElectron) er += 36;
+          const er = r + (isExcited ? 34 : 0);
+          const a = state.t * speed + (eIdx / count) * Math.PI * 2 + sIdx;
+          const lx = Math.cos(a) * er;
+          const ly = Math.sin(a) * er * Math.cos(tiltX);
+          const lz = Math.sin(a) * er * Math.sin(tiltX);
+          const rx = lx * Math.cos(tiltZ) - ly * Math.sin(tiltZ);
+          const ry = lx * Math.sin(tiltZ) + ly * Math.cos(tiltZ);
+          const p = cam.project(rx, ry, lz, cx, cy, zoomScale);
 
-          const ang = state.t * speed + (eIdx / count) * Math.PI * 2 + sIdx;
-          const jitter = state.atomModel === 'quantum' ? Math.sin(state.t * 6 + eIdx * 3) * 7 : 0;
-          const ex = Math.cos(ang) * (er + jitter);
-          const ey = Math.sin(ang) * (er + jitter);
-
-          // Electrostatic Coulomb attraction vector on 1 valence electron
-          if (state.showForces && sIdx === shells.length - 1 && eIdx === 0) {
-            const dx = -ex;
-            const dy = -ey;
-            const d = Math.hypot(dx, dy);
-            drawArrow(ctx, ex, ey, ex + (dx / d) * 34, ey + (dy / d) * 34, '#f87171', 2);
-          }
-
-          ctx.fillStyle = isExcitedElectron ? '#fbbf24' : '#38bdf8';
-          ctx.shadowColor = isExcitedElectron ? '#fbbf24' : '#38bdf8';
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowBlur = 0;
+          drawItems.push({
+            z: p.z,
+            draw: () => {
+              if (state.showForces && sIdx === shells.length - 1 && eIdx === 0) {
+                const dx = cx - p.sx, dy = cy - p.sy;
+                const d = Math.hypot(dx, dy) || 1;
+                drawArrow(ctx, p.sx, p.sy, p.sx + (dx / d) * 32, p.sy + (dy / d) * 32, '#f87171', 2);
+              }
+              drawSphere3D(
+                ctx, p.sx, p.sy, 5 * p.scale * zoomScale,
+                '#ffffff', isExcited ? '#fbbf24' : '#38bdf8', '#0369a1', ''
+              );
+            },
+          });
         }
       });
 
-      // Photon animation (absorption -> emission)
+      drawItems.sort((a, b) => a.z - b.z);
+      for (const it of drawItems) it.draw();
+
+      // Photon wave packet animation
       if (state.photonEvent) {
         const p = state.photonEvent.progress;
-        const outerR = shells.length === 1 ? 110 : maxR;
+        const outerR = (shells.length === 1 ? 112 : maxR) * zoomScale;
         if (p < 0.5) {
-          // Incoming violet photon
-          const tFrac = p / 0.5;
-          const px = -290 + tFrac * (290 - outerR);
-          drawWavePacket(ctx, px, 0, 38, '#a78bfa', 'h·f (absorvido)');
+          const px = cx - 290 + (p / 0.5) * (290 - outerR);
+          drawWavePacket(ctx, px, cy, 40, '#a78bfa', 'h·f (absorvido)');
         } else if (p > 1.25) {
-          // Outgoing green-cyan emitted photon
-          const tFrac = (p - 1.25) / 0.55;
-          const px = outerR + tFrac * 240;
-          drawWavePacket(ctx, px, 0, 38, '#34d399', 'ΔE = h·f (emitido)');
+          const px = cx + outerR + ((p - 1.25) / 0.55) * 230;
+          drawWavePacket(ctx, px, cy, 40, '#34d399', 'ΔE = h·f (emitido)');
         }
       }
 
-      // Tiny glowing nucleus at center (exaggerated slightly so visible)
-      const nucGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, 12);
-      nucGrad.addColorStop(0, '#fef08a');
-      nucGrad.addColorStop(0.4, '#f87171');
-      nucGrad.addColorStop(1, 'rgba(248, 113, 113, 0)');
-      ctx.fillStyle = nucGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-
       if (state.showLabels) {
-        ctx.save();
-        ctx.globalAlpha = alpha;
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(
-          `Átomo de ${el.name} (${el.symbol}) — ${el.Z} prótons, ${el.N} nêutrons, ${el.Z} elétrons`,
-          w / 2, 34
-        );
-        ctx.restore();
+        ctx.fillText(`Átomo 3D: ${mat.focusAtom} (${mat.symbol}) — ${mat.Z}e⁻  •  Clique para disparar fóton`, cx, 32);
       }
+      ctx.restore();
     }
 
     function drawWavePacket(ctx, x, y, len, color, label) {
@@ -952,47 +1365,25 @@ export const matterScaleSim = {
     function drawVoidLayer(alpha, w, h) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      const cx = w / 2;
-      const cy = h / 2;
-
-      // Concentric logarithmic distance rings showing immense empty space
-      const rings = [40, 95, 165, 250];
+      const cx = w / 2, cy = h / 2;
+      const rings = [42, 98, 168, 248];
       const labels = ['10⁻¹³ m', '10⁻¹² m', '10⁻¹¹ m', 'Camada K →'];
       rings.forEach((r, idx) => {
-        const pulse = (state.t * 14) % 40;
         ctx.strokeStyle = `rgba(129, 140, 248, ${0.26 - idx * 0.05})`;
         ctx.lineWidth = 1.2;
         ctx.setLineDash([4, 6]);
         ctx.beginPath();
-        ctx.arc(cx, cy, r + pulse * 0.15, 0, Math.PI * 2);
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
-
         if (state.showLabels) {
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.75)';
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
           ctx.font = '11px JetBrains Mono, monospace';
           ctx.textAlign = 'left';
           ctx.fillText(labels[idx], cx + r + 8, cy - 4);
         }
       });
 
-      // Electric field lines radiating out from the distant tiny nucleus
-      if (state.showForces) {
-        for (let k = 0; k < 12; k++) {
-          const ang = (k / 12) * Math.PI * 2;
-          drawArrow(
-            ctx,
-            cx + Math.cos(ang) * 28,
-            cy + Math.sin(ang) * 28,
-            cx + Math.cos(ang) * 145,
-            cy + Math.sin(ang) * 145,
-            'rgba(248, 113, 113, 0.25)',
-            1.4
-          );
-        }
-      }
-
-      // Tiny bright core in the center
       const coreR = Math.max(3, 3 + (-11.4 - state.logScale) * 5);
       const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreR * 3);
       grad.addColorStop(0, '#ffffff');
@@ -1007,7 +1398,7 @@ export const matterScaleSim = {
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('99,9999999999% do átomo é espaço vazio (campos eletromagnéticos)', cx, 36);
+        ctx.fillText('99,9999999999% do átomo é espaço vazio (Experimento de Rutherford)', cx, 34);
         ctx.fillStyle = '#fbbf24';
         ctx.font = '12px JetBrains Mono, monospace';
         ctx.fillText('Analogia: Átomo = Estádio (100 m)  |  Núcleo = Grão de areia (1 mm)', cx, h - 54);
@@ -1015,325 +1406,206 @@ export const matterScaleSim = {
       ctx.restore();
     }
 
-    function drawNucleusLayer(alpha, w, h, el) {
+    function drawNucleus3DLayer(alpha, w, h, mat) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      const cx = w / 2;
-      const cy = h / 2;
-      const zoomFactor = Math.pow(10, (-14.5 - state.logScale) * 0.65);
-      ctx.translate(cx, cy);
-      ctx.scale(zoomFactor, zoomFactor);
+      const cx = w / 2, cy = h / 2;
+      const zoomScale = Math.pow(10, (-14.5 - state.logScale) * 0.55);
+      const clusterR = mat.A === 1 ? 1 : 24 + Math.cbrt(mat.A) * 21;
+      const nucR = mat.A === 1 ? 36 : 19;
 
-      const clusterR = el.A === 1 ? 1 : 22 + Math.cbrt(el.A) * 20;
-      const nucR = el.A === 1 ? 34 : 18;
-
-      // Rotate cluster slowly in 3D
-      const rotY = state.t * 0.45;
-      const rotX = 0.35;
-      const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-      const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
-
-      const projected = state.nucleons.map((n) => {
-        const jx = Math.sin(state.t * 9 + n.phase) * 1.6;
-        const jy = Math.cos(state.t * 8.4 + n.phase) * 1.6;
-        const x1 = n.x * clusterR * cosY - n.z * clusterR * sinY;
-        const z1 = n.x * clusterR * sinY + n.z * clusterR * cosY;
-        const y2 = n.y * clusterR * cosX - z1 * sinX;
-        const z2 = n.y * clusterR * sinX + z1 * cosX;
-        return { x: x1 + jx, y: y2 + jy, z: z2, isProton: n.isProton };
-      });
-
-      projected.sort((a, b) => a.z - b.z);
-
-      // Strong nuclear force binding glow
       if (state.showForces) {
-        const glow = ctx.createRadialGradient(0, 0, clusterR * 0.3, 0, 0, clusterR + 55);
+        const glow = ctx.createRadialGradient(cx, cy, clusterR * 0.3, cx, cy, (clusterR + 55) * zoomScale);
         glow.addColorStop(0, 'rgba(52, 211, 153, 0.22)');
-        glow.addColorStop(0.65, 'rgba(52, 211, 153, 0.08)');
         glow.addColorStop(1, 'rgba(52, 211, 153, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(0, 0, clusterR + 55, 0, Math.PI * 2);
+        ctx.arc(cx, cy, (clusterR + 55) * zoomScale, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Draw each nucleon as a 3D shaded sphere
-      for (const p of projected) {
-        const depth = (p.z + clusterR + 10) / (2 * clusterR + 20);
-        const r = nucR * (0.86 + depth * 0.22);
-
-        const grad = ctx.createRadialGradient(p.x - r * 0.32, p.y - r * 0.32, r * 0.1, p.x, p.y, r);
-        if (p.isProton) {
-          grad.addColorStop(0, '#fecaca');
-          grad.addColorStop(0.45, '#ef4444');
-          grad.addColorStop(1, '#7f1d1d');
-        } else {
-          grad.addColorStop(0, '#e2e8f0');
-          grad.addColorStop(0.45, '#64748b');
-          grad.addColorStop(1, '#1e293b');
-        }
-
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = 'rgba(255,255,255,0.9)';
-        ctx.font = `bold ${Math.round(r * 0.62)}px JetBrains Mono, monospace`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(p.isProton ? 'p⁺' : 'n⁰', p.x, p.y);
-      }
-
-      // Force arrows (Strong attraction vs Coulomb repulsion)
-      if (state.showForces && el.A > 1) {
-        drawArrow(ctx, clusterR + 30, -35, clusterR + 80, -55, '#f87171', 2.5);
-        drawArrow(ctx, -clusterR - 30, 35, -clusterR - 80, 55, '#f87171', 2.5);
-        drawArrow(ctx, clusterR + 65, 25, clusterR + 22, 12, '#34d399', 2.8);
-        if (state.showLabels) {
-          ctx.fillStyle = '#f87171';
-          ctx.font = '11px JetBrains Mono, monospace';
-          ctx.textAlign = 'left';
-          ctx.fillText('Repulsão Elétrica (p⁺↔p⁺)', clusterR + 86, -54);
-          ctx.fillStyle = '#34d399';
-          ctx.fillText('Força Forte Residual (atração)', clusterR + 72, 30);
-        }
-      }
-
-      ctx.restore();
+      const atoms = state.nucleons.map((n) => ({
+        x: n.x * clusterR + Math.sin(state.t * 9 + n.phase) * 1.5,
+        y: n.y * clusterR + Math.cos(state.t * 8.4 + n.phase) * 1.5,
+        z: n.z * clusterR,
+        r: nucR,
+        light: n.isProton ? '#fecaca' : '#e2e8f0',
+        main: n.isProton ? '#ef4444' : '#64748b',
+        dark: n.isProton ? '#7f1d1d' : '#1e293b',
+        label: n.isProton ? 'p⁺' : 'n⁰',
+      }));
+      renderScene3D(ctx, cam, cx, cy, zoomScale, atoms, []);
 
       if (state.showLabels) {
-        ctx.save();
-        ctx.globalAlpha = alpha;
+        const rFm = (1.2 * Math.cbrt(mat.A)).toFixed(2);
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        const rFm = (1.2 * Math.cbrt(el.A)).toFixed(2);
-        ctx.fillText(`Núcleo de ${el.name} (${el.Z}p⁺ + ${el.N}n⁰)  •  Raio R ≈ ${rFm} fm`, w / 2, 34);
-        ctx.restore();
+        ctx.fillText(`Núcleo 3D de ${mat.focusAtom} (${mat.Z}p⁺ + ${mat.N}n⁰) • R ≈ ${rFm} fm • Arraste para girar`, cx, 32);
       }
+      ctx.restore();
     }
 
-    function drawNucleonQuarkLayer(alpha, w, h) {
+    function drawQuarks3DLayer(alpha, w, h) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      const cx = w / 2;
-      const cy = h / 2;
-      const zoomFactor = Math.pow(10, (-15.8 - state.logScale) * 0.55);
-      ctx.translate(cx, cy);
-      ctx.scale(zoomFactor, zoomFactor);
-
+      const cx = w / 2, cy = h / 2;
+      const zoomScale = Math.pow(10, (-15.8 - state.logScale) * 0.5);
       const isProton = state.nucleonType === 'proton';
-      const bagR = 148;
+      const bagR = 148 * zoomScale;
 
-      // Nucleon confinement boundary (gluon sea glow)
-      const bagGrad = ctx.createRadialGradient(0, 0, 20, 0, 0, bagR + 18);
+      const bagGrad = ctx.createRadialGradient(cx, cy, 18, cx, cy, bagR + 14);
       bagGrad.addColorStop(0, isProton ? 'rgba(239, 68, 68, 0.14)' : 'rgba(100, 116, 139, 0.16)');
-      bagGrad.addColorStop(0.85, isProton ? 'rgba(239, 68, 68, 0.08)' : 'rgba(148, 163, 184, 0.08)');
       bagGrad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = bagGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, bagR + 18, 0, Math.PI * 2);
+      ctx.arc(cx, cy, bagR + 14, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = isProton ? 'rgba(248, 113, 113, 0.5)' : 'rgba(148, 163, 184, 0.5)';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = isProton ? 'rgba(248, 113, 113, 0.45)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
       ctx.beginPath();
-      ctx.arc(0, 0, bagR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, bagR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Subtle virtual quark-antiquark sea fluctuations
-      for (let i = 0; i < 14; i++) {
-        const ang = state.t * (0.8 + (i % 4) * 0.3) + i * 2.1;
-        const rr = 35 + ((i * 29) % 90);
-        const vx = Math.cos(ang) * rr;
-        const vy = Math.sin(ang * 1.2) * rr;
-        const op = 0.12 + 0.12 * Math.sin(state.t * 5 + i);
-        ctx.fillStyle = `rgba(186, 230, 253, ${op.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(vx, vy, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 3 Valence Quarks with RGB Color Charge
-      const quarks = isProton
+      const specs = isProton
         ? [
-            { label: 'u', charge: '+2/3 e', color: '#ef4444', colorName: 'Vermelho' },
-            { label: 'u', charge: '+2/3 e', color: '#22c55e', colorName: 'Verde' },
-            { label: 'd', charge: '−1/3 e', color: '#3b82f6', colorName: 'Azul' },
+            { label: 'u', sub: '+2/3', light: '#fca5a5', main: '#ef4444', dark: '#7f1d1d' },
+            { label: 'u', sub: '+2/3', light: '#86efac', main: '#22c55e', dark: '#14532d' },
+            { label: 'd', sub: '−1/3', light: '#93c5fd', main: '#3b82f6', dark: '#1e3a8a' },
           ]
         : [
-            { label: 'u', charge: '+2/3 e', color: '#ef4444', colorName: 'Vermelho' },
-            { label: 'd', charge: '−1/3 e', color: '#22c55e', colorName: 'Verde' },
-            { label: 'd', charge: '−1/3 e', color: '#3b82f6', colorName: 'Azul' },
+            { label: 'u', sub: '+2/3', light: '#fca5a5', main: '#ef4444', dark: '#7f1d1d' },
+            { label: 'd', sub: '−1/3', light: '#86efac', main: '#22c55e', dark: '#14532d' },
+            { label: 'd', sub: '−1/3', light: '#93c5fd', main: '#3b82f6', dark: '#1e3a8a' },
           ];
 
-      const qPos = quarks.map((q, idx) => {
-        const baseAng = state.t * 1.15 + (idx * Math.PI * 2) / 3;
-        const rad = 74 + Math.sin(state.t * 3.4 + idx * 2) * 14;
-        return { ...q, x: Math.cos(baseAng) * rad, y: Math.sin(baseAng) * rad };
+      // 3D orbiting quarks
+      const q3D = specs.map((q, idx) => {
+        const ang = state.t * 1.1 + (idx * Math.PI * 2) / 3;
+        const rad = 76 + Math.sin(state.t * 3 + idx * 2) * 12;
+        const x = Math.cos(ang) * rad;
+        const y = Math.sin(ang) * rad * 0.72;
+        const z = Math.sin(ang * 1.5 + idx) * 58;
+        return { ...q, x, y, z, p: cam.project(x, y, z, cx, cy, zoomScale) };
       });
 
-      // Oscillating Gluon Springs (Flux Tubes) connecting every pair of quarks!
+      // Draw 3D wavy gluon flux tubes connecting the 3 quarks
       if (state.showForces) {
         const pairs = [[0, 1], [1, 2], [2, 0]];
         for (const [i, j] of pairs) {
-          const a = qPos[i], b = qPos[j];
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const dist = Math.hypot(dx, dy);
-          const nx = -dy / dist;
-          const ny = dx / dist;
-
-          const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
-          grad.addColorStop(0, a.color);
+          const a = q3D[i].p, b = q3D[j].p;
+          const dx = b.sx - a.sx, dy = b.sy - a.sy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const nx = -dy / dist, ny = dx / dist;
+          const grad = ctx.createLinearGradient(a.sx, a.sy, b.sx, b.sy);
+          grad.addColorStop(0, q3D[i].main);
           grad.addColorStop(0.5, '#fbbf24');
-          grad.addColorStop(1, b.color);
-
+          grad.addColorStop(1, q3D[j].main);
           ctx.strokeStyle = grad;
           ctx.lineWidth = 3;
           ctx.beginPath();
-          const steps = 36;
-          for (let s = 0; s <= steps; s++) {
-            const f = s / steps;
+          for (let s = 0; s <= 32; s++) {
+            const f = s / 32;
             const env = Math.sin(f * Math.PI);
-            const wave = Math.sin(f * Math.PI * 10 - state.t * 14) * 9 * env;
-            const px = a.x + dx * f + nx * wave;
-            const py = a.y + dy * f + ny * wave;
+            const wave = Math.sin(f * Math.PI * 10 - state.t * 14) * 8 * env;
+            const px = a.sx + dx * f + nx * wave;
+            const py = a.sy + dy * f + ny * wave;
             if (s === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
           }
           ctx.stroke();
-
-          if (state.showLabels) {
-            ctx.fillStyle = '#fbbf24';
-            ctx.font = '10px JetBrains Mono, monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText('glúon (g)', (a.x + b.x) / 2, (a.y + b.y) / 2 - 8);
-          }
         }
       }
 
-      // Draw Quarks
-      for (const q of qPos) {
-        ctx.shadowColor = q.color;
-        ctx.shadowBlur = 18;
-        ctx.fillStyle = q.color;
-        ctx.beginPath();
-        ctx.arc(q.x, q.y, 24, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 17px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(q.label, q.x, q.y - 3);
-
-        ctx.font = '10px JetBrains Mono, monospace';
-        ctx.fillText(q.charge, q.x, q.y + 12);
+      // Depth-sorted quarks
+      q3D.sort((a, b) => a.p.z - b.p.z);
+      for (const q of q3D) {
+        const r = 24 * q.p.scale * zoomScale;
+        ctx.save();
+        ctx.shadowColor = q.main;
+        ctx.shadowBlur = 16;
+        drawSphere3D(ctx, q.p.sx, q.p.sy, r, q.light, q.main, q.dark, q.label);
+        ctx.restore();
       }
 
-      ctx.restore();
-
       if (state.showLabels) {
-        ctx.save();
-        ctx.globalAlpha = alpha;
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
         const eq = isProton
-          ? 'Próton (uud): (+2/3) + (+2/3) + (−1/3) = +1e  •  Carga de cor total: Branca (neutra)'
-          : 'Nêutron (udd): (+2/3) + (−1/3) + (−1/3) = 0  •  Carga de cor total: Branca (neutra)';
-        ctx.fillText(eq, w / 2, 34);
-        ctx.restore();
+          ? 'Próton 3D (uud): (+2/3) + (+2/3) + (−1/3) = +1e  •  Arraste para girar'
+          : 'Nêutron 3D (udd): (+2/3) + (−1/3) + (−1/3) = 0  •  Arraste para girar';
+        ctx.fillText(eq, cx, 32);
       }
+      ctx.restore();
     }
 
     function drawStandardModelLayer(alpha, w, h) {
       ctx.save();
       ctx.globalAlpha = alpha;
+      const px = 175, py = 185;
 
-      // Left side: Elementary point-like excitation in quantum vacuum
-      const px = 195;
-      const py = h / 2 - 15;
-
-      // Shimmering quantum vacuum ripples
-      for (let r = 20; r <= 125; r += 26) {
-        const waveR = r + ((state.t * 25) % 26);
-        const op = Math.max(0, 0.35 - (waveR / 155) * 0.35);
+      // Quantum vacuum ripples
+      for (let r = 18; r <= 108; r += 24) {
+        const waveR = r + ((state.t * 24) % 24);
+        const op = Math.max(0, 0.35 - (waveR / 135) * 0.35);
         ctx.strokeStyle = `rgba(129, 140, 248, ${op.toFixed(2)})`;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(px, py, waveR, 0, Math.PI * 2);
         ctx.stroke();
       }
+      drawSphere3D(ctx, px, py, 16, '#ffffff', state.selectedParticle.col, '#0f172a', state.selectedParticle.sym);
 
-      const ptGrad = ctx.createRadialGradient(px, py, 1, px, py, 24);
-      ptGrad.addColorStop(0, '#ffffff');
-      ptGrad.addColorStop(0.3, '#38bdf8');
-      ptGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = ptGrad;
+      // Selected particle detail card on bottom-left
+      const sp = state.selectedParticle;
+      ctx.fillStyle = 'rgba(18, 25, 48, 0.92)';
+      ctx.strokeStyle = sp.col;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(px, py, 24, 0, Math.PI * 2);
+      ctx.roundRect(24, 305, 308, 138, 10);
       ctx.fill();
+      ctx.stroke();
 
+      ctx.fillStyle = sp.col;
+      ctx.font = 'bold 15px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${sp.name} (${sp.sym})`, 38, 332);
       ctx.fillStyle = '#e8eefc';
-      ctx.font = '600 13px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Partícula Elementar (Pontual)', px, py + 145);
-      ctx.fillStyle = '#94a3b8';
       ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillText('Raio < 10⁻¹⁸ m • Campo Quântico', px, py + 163);
+      ctx.fillText(`Carga: ${sp.q}   |   Massa: ${sp.mass}`, 38, 354);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '12px Inter, sans-serif';
+      // Simple word wrap for role
+      const words = sp.role.split(' ');
+      let line = '', ly = 380;
+      for (const word of words) {
+        if ((line + word).length > 38) {
+          ctx.fillText(line, 38, ly);
+          line = word + ' ';
+          ly += 18;
+        } else {
+          line += word + ' ';
+        }
+      }
+      if (line) ctx.fillText(line, 38, ly);
 
-      // Right side: Compact Standard Model Periodic Table
-      const tx = 360;
-      const ty = 56;
-      const cellW = 82;
-      const cellH = 54;
-      const gap = 8;
-
+      // Interactive Standard Model table on right
+      const tx = 355, ty = 56, cellW = 84, cellH = 54, gap = 8;
       ctx.fillStyle = '#e8eefc';
       ctx.font = '700 13px Inter, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('MODELO PADRÃO DAS PARTÍCULAS FUNDAMENTAIS', tx, ty - 14);
+      ctx.fillText('MODELO PADRÃO (clique em qualquer partícula)', tx, ty - 14);
 
-      const cells = [
-        // Row 0: Up-type Quarks + Gluon + Higgs
-        { r: 0, c: 0, sym: 'u', name: 'Up', q: '+2/3', col: '#a855f7' },
-        { r: 0, c: 1, sym: 'c', name: 'Charm', q: '+2/3', col: '#a855f7' },
-        { r: 0, c: 2, sym: 't', name: 'Top', q: '+2/3', col: '#a855f7' },
-        { r: 0, c: 3, sym: 'g', name: 'Glúon', q: 'Forte', col: '#f97316' },
-        { r: 0, c: 4, sym: 'H⁰', name: 'Higgs', q: 'Massa', col: '#eab308' },
-        // Row 1: Down-type Quarks + Photon
-        { r: 1, c: 0, sym: 'd', name: 'Down', q: '−1/3', col: '#a855f7' },
-        { r: 1, c: 1, sym: 's', name: 'Strange', q: '−1/3', col: '#a855f7' },
-        { r: 1, c: 2, sym: 'b', name: 'Bottom', q: '−1/3', col: '#a855f7' },
-        { r: 1, c: 3, sym: 'γ', name: 'Fóton', q: 'EM', col: '#f97316' },
-        // Row 2: Charged Leptons + Z0
-        { r: 2, c: 0, sym: 'e⁻', name: 'Elétron', q: '−1', col: '#10b981' },
-        { r: 2, c: 1, sym: 'μ⁻', name: 'Múon', q: '−1', col: '#10b981' },
-        { r: 2, c: 2, sym: 'τ⁻', name: 'Tau', q: '−1', col: '#10b981' },
-        { r: 2, c: 3, sym: 'Z⁰', name: 'Bóson Z', q: 'Fraca', col: '#f97316' },
-        // Row 3: Neutrinos + W+-
-        { r: 3, c: 0, sym: 'νₑ', name: 'Neutrino e', q: '0', col: '#10b981' },
-        { r: 3, c: 1, sym: 'ν_μ', name: 'Neutrino μ', q: '0', col: '#10b981' },
-        { r: 3, c: 2, sym: 'ν_τ', name: 'Neutrino τ', q: '0', col: '#10b981' },
-        { r: 3, c: 3, sym: 'W±', name: 'Bóson W', q: 'Fraca', col: '#f97316' },
-      ];
-
-      for (const cell of cells) {
+      for (const cell of STANDARD_CELLS) {
         const x = tx + cell.c * (cellW + gap);
         const y = ty + cell.r * (cellH + gap);
-        ctx.fillStyle = 'rgba(18, 25, 48, 0.92)';
-        ctx.strokeStyle = cell.col;
-        ctx.lineWidth = 1.6;
+        const isSel = cell.sym === sp.sym;
+        ctx.fillStyle = isSel ? 'rgba(56, 189, 248, 0.22)' : 'rgba(18, 25, 48, 0.92)';
+        ctx.strokeStyle = isSel ? '#ffffff' : cell.col;
+        ctx.lineWidth = isSel ? 2.4 : 1.5;
         ctx.beginPath();
         ctx.roundRect(x, y, cellW, cellH, 7);
         ctx.fill();
@@ -1343,33 +1615,29 @@ export const matterScaleSim = {
         ctx.font = 'bold 16px Inter, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(cell.sym, x + 8, y + 22);
-
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px JetBrains Mono, monospace';
         ctx.textAlign = 'right';
-        ctx.fillText(cell.q, x + cellW - 6, y + 16);
-
+        ctx.fillText(cell.q.replace(' e', ''), x + cellW - 6, y + 16);
         ctx.fillStyle = '#e8eefc';
         ctx.font = '10px Inter, sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText(cell.name, x + 8, y + 42);
+        ctx.fillText(cell.name.replace('Quark ', '').replace('Bóson ', ''), x + 8, y + 42);
       }
 
-      // 4 Fundamental Forces Comparison Strip at bottom right
+      // 4 Fundamental Forces bar
       const fy = ty + 4 * (cellH + gap) + 12;
       ctx.fillStyle = 'rgba(18, 25, 48, 0.9)';
       ctx.strokeStyle = '#26335c';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(tx, fy, 442, 102, 8);
+      ctx.roundRect(tx, fy, 452, 102, 8);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#38bdf8';
       ctx.font = '600 11px Inter, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('AS 4 FORÇAS FUNDAMENTAIS (Intensidade relativa | Mediador | Alcance)', tx + 10, fy + 18);
-
+      ctx.fillText('AS 4 FORÇAS FUNDAMENTAIS (Intensidade | Mediador | Alcance)', tx + 10, fy + 18);
       const forces = [
         ['1. Nuclear Forte', '1', 'Glúon (g)', '~10⁻¹⁵ m', '#34d399'],
         ['2. Eletromagnética', '10⁻²', 'Fóton (γ)', 'Infinito', '#38bdf8'],
@@ -1385,28 +1653,22 @@ export const matterScaleSim = {
         ctx.fillText(f[1], tx + 175, y);
         ctx.fillStyle = '#94a3b8';
         ctx.fillText(f[2], tx + 245, y);
-        ctx.fillText(f[3], tx + 350, y);
+        ctx.fillText(f[3], tx + 355, y);
       });
-
       ctx.restore();
     }
 
     function drawLogRuler(w, h) {
-      const rx = 28;
-      const ry = h - 26;
-      const rw = w - 56;
-
+      const rx = 28, ry = h - 24, rw = w - 56;
       ctx.save();
-      // Background track
-      ctx.fillStyle = 'rgba(18, 25, 48, 0.88)';
-      ctx.strokeStyle = '#26335c';
-      ctx.lineWidth = 1;
+      ctx.fillStyle = 'rgba(18, 25, 48, 0.92)';
+      ctx.strokeStyle = state.draggingRuler ? '#38bdf8' : '#26335c';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.roundRect(rx - 10, ry - 14, rw + 20, 32, 8);
       ctx.fill();
       ctx.stroke();
 
-      // Axis line
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1414,7 +1676,6 @@ export const matterScaleSim = {
       ctx.lineTo(rx + rw, ry);
       ctx.stroke();
 
-      // Ticks every 2 powers of 10
       for (let e = -2; e >= -18; e -= 2) {
         const frac = (-2 - e) / 16;
         const x = rx + frac * rw;
@@ -1424,28 +1685,24 @@ export const matterScaleSim = {
         ctx.moveTo(x, ry - 5);
         ctx.lineTo(x, ry + 5);
         ctx.stroke();
-
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`10^${e}`, x, ry + 15);
       }
 
-      // Current position glowing marker
       const curFrac = (-2 - state.logScale) / 16;
       const curX = rx + curFrac * rw;
       ctx.fillStyle = '#38bdf8';
       ctx.shadowColor = '#38bdf8';
       ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(curX, ry, 6, 0, Math.PI * 2);
+      ctx.arc(curX, ry, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      // Calibrated scale bar at top-right
-      const barW = 110;
-      const bx = w - barW - 20;
-      const by = 22;
+      // Top-right scale bar
+      const barW = 104, bx = w - barW - 18, by = 20;
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1453,54 +1710,52 @@ export const matterScaleSim = {
       ctx.moveTo(bx, by); ctx.lineTo(bx + barW, by);
       ctx.moveTo(bx + barW, by - 5); ctx.lineTo(bx + barW, by + 5);
       ctx.stroke();
-
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 11px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
-      const barExp = state.logScale - 0.6;
-      ctx.fillText(formatScale(barExp).split('•')[1].trim(), bx + barW / 2, by + 16);
+      ctx.fillText(formatScale(state.logScale - 0.6).split('•')[1].trim(), bx + barW / 2, by + 16);
       ctx.restore();
     }
 
     function draw() {
-      const w = canvas.width;
-      const h = canvas.height;
+      const w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
-
-      // Deep lab radial background
       const bg = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, w * 0.65);
       bg.addColorStop(0, '#0f172a');
       bg.addColorStop(1, '#050811');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
-      const el = ELEMENTS[state.elementKey];
+      const mat = MATERIALS[state.matKey];
       const e = state.logScale;
 
-      // Cross-faded scale bands (16 orders of magnitude!)
       const wMacro = e > -3.9 ? Math.min(1, (e - -3.9) / 1.4) : 0;
-      const wGrains = bandWeight(e, -5.2, 2.3);
-      const wLattice = bandWeight(e, -8.5, 1.9);
+      const wMicro = bandWeight(e, -5.2, 2.3);
+      const wMol = bandWeight(e, -8.5, 1.9);
       const wAtom = bandWeight(e, -10.4, 1.5);
       const wVoid = bandWeight(e, -12.5, 1.6);
       const wNucleus = bandWeight(e, -14.5, 1.3);
       const wQuark = bandWeight(e, -15.9, 1.2);
       const wStd = e < -16.5 ? Math.min(1, (-16.5 - e) / 0.9) : 0;
 
-      if (wMacro > 0.01) drawMacroLayer(wMacro, w, h, el);
-      if (wGrains > 0.01) drawGrainsLayer(wGrains, w, h, el);
-      if (wLattice > 0.01) drawLatticeLayer(wLattice, w, h, el);
-      if (wAtom > 0.01) drawAtomLayer(wAtom, w, h, el);
+      if (wMacro > 0.01) drawMacroLayer(wMacro, w, h, mat);
+      if (wMicro > 0.01) drawMicroLayer(wMicro, w, h, mat);
+      if (wMol > 0.01) drawMolecule3DLayer(wMol, w, h, mat);
+      if (wAtom > 0.01) drawAtom3DLayer(wAtom, w, h, mat);
       if (wVoid > 0.01) drawVoidLayer(wVoid, w, h);
-      if (wNucleus > 0.01) drawNucleusLayer(wNucleus, w, h, el);
-      if (wQuark > 0.01) drawNucleonQuarkLayer(wQuark, w, h);
+      if (wNucleus > 0.01) drawNucleus3DLayer(wNucleus, w, h, mat);
+      if (wQuark > 0.01) drawQuarks3DLayer(wQuark, w, h);
       if (wStd > 0.01) drawStandardModelLayer(wStd, w, h);
 
       drawLogRuler(w, h);
     }
 
     function destroy() {
+      cam.destroy();
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
     }
 
     return { update, draw, destroy };

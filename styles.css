@@ -224,6 +224,13 @@ body {
   height: auto;
   display: block;
   background: #070b16;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+#sim-canvas:active {
+  cursor: grabbing;
 }
 
 .telemetry {

@@ -4,18 +4,20 @@ export const inductionSim = {
   id: 'induction',
   year: 3,
   yearLabel: '3º Ano • Eletromagnetismo',
-  cap: 'Cap. 15 — Indução Eletromagnética (Faraday-Lenz)',
-  title: 'Indução Eletromagnética (Lei de Faraday e Lenz)',
-  desc: 'Arraste o ímã através da bobina (ou ative a oscilação automática) e observe a variação do fluxo magnético Φ, a corrente induzida, o brilho da lâmpada e o galvanômetro.',
+  cap: 'Caps. 15 e 16 — Indução (Faraday-Lenz) e Gerador CA',
+  title: 'Indução Eletromagnética e Gerador CA (Usina)',
+  desc: 'Arraste o ímã através da bobina (duplo-clique inverte N↔S), oscile automaticamente ou ative o modo Gerador CA para ver a senoide de corrente alternada!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
       magnetX: 190,
       magnetY: 205,
+      magnetAngle: 0,
       polarity: 1, // +1: N right / S left; -1: S right / N left
       turns: 6,
       autoOscillate: false,
-      oscFreq: 1.2,
+      acGenerator: false,
+      oscFreq: 1.0,
       showFieldLines: true,
       showLenz: true,
       dragging: false,
@@ -32,18 +34,37 @@ export const inductionSim = {
 
     const flipBtn = document.createElement('button');
     flipBtn.className = 'btn';
-    flipBtn.textContent = '⇄ Inverter Polos (N↔S)';
+    flipBtn.textContent = '⇄ Inverter (N↔S)';
     flipBtn.onclick = () => { state.polarity *= -1; };
 
     const oscBtn = document.createElement('button');
-    oscBtn.className = 'btn primary';
+    oscBtn.className = 'btn';
     oscBtn.textContent = '▶ Oscilar Ímã';
     oscBtn.onclick = () => {
+      state.acGenerator = false;
+      state.magnetAngle = 0;
+      genBtn.textContent = '⚡ Gerador CA (Usina)';
       state.autoOscillate = !state.autoOscillate;
       oscBtn.textContent = state.autoOscillate ? '⏸ Parar Oscilação' : '▶ Oscilar Ímã';
     };
 
-    actionsEl.append(oscBtn, flipBtn);
+    const genBtn = document.createElement('button');
+    genBtn.className = 'btn primary';
+    genBtn.textContent = '⚡ Gerador CA (Usina)';
+    genBtn.onclick = () => {
+      state.autoOscillate = false;
+      oscBtn.textContent = '▶ Oscilar Ímã';
+      state.acGenerator = !state.acGenerator;
+      if (state.acGenerator) {
+        state.magnetX = 305;
+        genBtn.textContent = '⏸ Parar Gerador CA';
+      } else {
+        state.magnetAngle = 0;
+        genBtn.textContent = '⚡ Gerador CA (Usina)';
+      }
+    };
+
+    actionsEl.append(genBtn, oscBtn, flipBtn);
 
     addSlider(controlsEl, {
       label: 'Número de espiras (N)',
@@ -75,23 +96,36 @@ export const inductionSim = {
       'Dica: arraste o ímã para dentro e fora da bobina!'
     ]);
 
-    function computeFlux(mx) {
-      // Smooth dipole axial flux through coil centered at coilX
+    function computeFlux(mx, angle = 0) {
+      if (state.acGenerator) {
+        return state.polarity * Math.cos(angle);
+      }
       const dx = (coilX - mx) / 95;
-      return state.polarity * (1 / Math.pow(1 + dx * dx, 1.5));
+      return state.polarity * Math.cos(angle) * (1 / Math.pow(1 + dx * dx, 1.5));
     }
 
-    state.prevFlux = computeFlux(state.magnetX);
+    state.prevFlux = computeFlux(state.magnetX, 0);
 
     const onDown = (e) => {
       const rect = canvas.getBoundingClientRect();
       const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
       const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-      if (Math.abs(mx - state.magnetX) < 85 && Math.abs(my - state.magnetY) < 35) {
+      if (Math.abs(mx - state.magnetX) < 85 && Math.abs(my - state.magnetY) < 45) {
         state.dragging = true;
         state.autoOscillate = false;
+        state.acGenerator = false;
+        state.magnetAngle = 0;
         oscBtn.textContent = '▶ Oscilar Ímã';
+        genBtn.textContent = '⚡ Gerador CA (Usina)';
         state.dragOffsetX = state.magnetX - mx;
+      }
+    };
+    const onDblClick = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+      if (Math.abs(mx - state.magnetX) < 85 && Math.abs(my - state.magnetY) < 45) {
+        state.polarity *= -1;
       }
     };
     const onMove = (e) => {
@@ -103,16 +137,19 @@ export const inductionSim = {
     const onUp = () => { state.dragging = false; };
 
     canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('dblclick', onDblClick);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
 
     function update(dt) {
       state.t += dt;
-      if (state.autoOscillate) {
+      if (state.acGenerator) {
+        state.magnetAngle += dt * state.oscFreq * Math.PI * 1.4;
+      } else if (state.autoOscillate) {
         state.magnetX = 365 + Math.sin(state.t * state.oscFreq * Math.PI * 1.4) * 195;
       }
 
-      const flux = computeFlux(state.magnetX);
+      const flux = computeFlux(state.magnetX, state.magnetAngle);
       const dFluxDt = (flux - state.prevFlux) / Math.max(0.005, dt);
       state.prevFlux = flux;
 
@@ -140,15 +177,17 @@ export const inductionSim = {
       ctx.clearRect(0, 0, w, h);
       drawGrid(ctx, w, h, 40);
 
-      // 1. Magnetic field lines around magnet
+      // 1. Magnetic field lines around magnet (rotates with magnet in AC Generator mode!)
       if (state.showFieldLines) {
         ctx.save();
+        ctx.translate(state.magnetX, state.magnetY);
+        ctx.rotate(state.magnetAngle);
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
         ctx.lineWidth = 1.4;
         for (const scaleY of [45, 95, 155]) {
           for (const sign of [-1, 1]) {
             ctx.beginPath();
-            ctx.ellipse(state.magnetX, state.magnetY + sign * scaleY * 0.55, 95 + scaleY * 0.5, scaleY * 0.55, 0, 0, Math.PI * 2);
+            ctx.ellipse(0, sign * scaleY * 0.55, 95 + scaleY * 0.5, scaleY * 0.55, 0, 0, Math.PI * 2);
             ctx.stroke();
           }
         }
@@ -168,27 +207,35 @@ export const inductionSim = {
         ctx.stroke();
       }
 
-      // 3. Draggable Bar Magnet
+      // 3. Draggable / Rotating Bar Magnet
       const mw = 148;
       const mh = 44;
-      const mx = state.magnetX - mw / 2;
-      const my = state.magnetY - mh / 2;
       const leftIsSouth = state.polarity > 0;
 
+      ctx.save();
+      ctx.translate(state.magnetX, state.magnetY);
+      ctx.rotate(state.magnetAngle);
       ctx.fillStyle = leftIsSouth ? '#2563eb' : '#dc2626';
-      ctx.fillRect(mx, my, mw / 2, mh);
+      ctx.fillRect(-mw / 2, -mh / 2, mw / 2, mh);
       ctx.fillStyle = leftIsSouth ? '#dc2626' : '#2563eb';
-      ctx.fillRect(mx + mw / 2, my, mw / 2, mh);
+      ctx.fillRect(0, -mh / 2, mw / 2, mh);
       ctx.strokeStyle = '#e2e8f0';
       ctx.lineWidth = 2;
-      ctx.strokeRect(mx, my, mw, mh);
+      ctx.strokeRect(-mw / 2, -mh / 2, mw, mh);
 
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 18px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(leftIsSouth ? 'S' : 'N', mx + mw * 0.25, state.magnetY);
-      ctx.fillText(leftIsSouth ? 'N' : 'S', mx + mw * 0.75, state.magnetY);
+      ctx.fillText(leftIsSouth ? 'S' : 'N', -mw * 0.25, 0);
+      ctx.fillText(leftIsSouth ? 'N' : 'S', mw * 0.25, 0);
+      if (state.acGenerator) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
 
       // 4. Front half of coil windings (in front of magnet so magnet passes INSIDE!)
       for (let i = 0; i < state.turns; i++) {
@@ -344,6 +391,7 @@ export const inductionSim = {
 
     function destroy() {
       canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('dblclick', onDblClick);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     }

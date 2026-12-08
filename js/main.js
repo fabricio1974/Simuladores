@@ -1,9 +1,12 @@
 import { matterScaleSim } from './sims/matterScale.js';
+import { electrostatics3dSim } from './sims/electrostatics3d.js';
 import { electricFieldSim } from './sims/electricField.js';
 import { circuitsSim } from './sims/circuits.js';
 import { magneticForceSim } from './sims/magneticForce.js';
 import { inductionSim } from './sims/induction.js';
 import { photoelectricSim } from './sims/photoelectric.js';
+import { relativity3dSim } from './sims/relativity3d.js';
+import { radioactivity3dSim } from './sims/radioactivity3d.js';
 import { projectileSim } from './sims/projectile.js';
 import { energySim } from './sims/energy.js';
 import { gasesSim } from './sims/gases.js';
@@ -11,11 +14,14 @@ import { opticsSim } from './sims/optics.js';
 
 const SIMS = [
   matterScaleSim,
+  electrostatics3dSim,
   electricFieldSim,
   circuitsSim,
   magneticForceSim,
   inductionSim,
   photoelectricSim,
+  relativity3dSim,
+  radioactivity3dSim,
   projectileSim,
   energySim,
   gasesSim,
