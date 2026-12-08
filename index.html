@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FísicaLab 3D — Simuladores Interativos do Ensino Médio</title>
-  <meta name="description" content="Laboratório virtual com 26 simuladores interativos 2D e 3D de Física para o 1º, 2º e 3º Ano do Ensino Médio." />
+  <title>FísicaLab 3D — Simuladores Interativos</title>
+  <meta name="description" content="Laboratório virtual com 26 simuladores interativos 2D e 3D de Física para o Ensino Médio." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2338bdf8'/%3E%3Cstop offset='1' stop-color='%23a855f7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23070b17'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='url(%23g)' stroke-width='3' transform='rotate(30 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='url(%23g)' stroke-width='3' transform='rotate(-30 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='url(%23g)' stroke-width='3' transform='rotate(90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2338bdf8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -17,56 +17,63 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-logo" aria-hidden="true">
-        <svg viewBox="0 0 48 48" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+        <svg viewBox="0 0 48 48" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
           <ellipse cx="24" cy="24" rx="17" ry="6.6" transform="rotate(30 24 24)" />
           <ellipse cx="24" cy="24" rx="17" ry="6.6" transform="rotate(-30 24 24)" />
           <ellipse cx="24" cy="24" rx="17" ry="6.6" transform="rotate(90 24 24)" />
-          <circle cx="24" cy="24" r="3.2" fill="currentColor" stroke="none" />
+          <circle cx="24" cy="24" r="3.4" fill="currentColor" stroke="none" />
         </svg>
       </div>
-      <div class="brand-text">
-        <h1>FísicaLab <span class="brand-pill">3D</span></h1>
-        <p class="subtitle">Laboratório Virtual • Ensino Médio 2027</p>
-      </div>
+      <h1>FísicaLab <span class="brand-pill">3D</span></h1>
     </div>
 
     <nav class="year-tabs" aria-label="Filtrar por série">
-      <button class="year-tab active" data-year="all">Todos (26)</button>
-      <button class="year-tab" data-year="1">1º Ano • Mecânica (5)</button>
-      <button class="year-tab" data-year="2">2º Ano • Termo, Óptica &amp; Ondas (11)</button>
-      <button class="year-tab" data-year="3">3º Ano • Eletro &amp; Moderna (10)</button>
+      <button class="year-tab active" data-year="all" data-tip="Todos os 26 simuladores">Todos</button>
+      <button class="year-tab" data-year="1" data-tip="1º Ano • Mecânica (5)">1º Ano</button>
+      <button class="year-tab" data-year="2" data-tip="2º Ano • Termo, Óptica & Ondas (11)">2º Ano</button>
+      <button class="year-tab" data-year="3" data-tip="3º Ano • Eletro & Moderna (10)">3º Ano</button>
     </nav>
 
     <div class="topbar-tools">
-      <button class="tool-btn" id="btn-sidebar" type="button" title="Mostrar / recolher o catálogo">
-        <span class="tool-icon">☰</span>
-        <span class="tool-label">Catálogo</span>
+      <button class="tool-icon-btn" id="btn-sidebar" type="button" data-tip="Catálogo de simuladores" aria-label="Mostrar ou recolher catálogo">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" />
+        </svg>
       </button>
-      <button class="tool-btn" id="btn-periodic" type="button" title="Tabela Periódica (tecla T)">
-        <span class="tool-icon">🧪</span>
-        <span class="tool-label">Tabela Periódica</span>
+      <button class="tool-icon-btn" id="btn-periodic" type="button" data-tip="Tabela Periódica 3D (T)" aria-label="Abrir Tabela Periódica">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="5" height="5" rx="1" /><rect x="16" y="4" width="5" height="5" rx="1" />
+          <rect x="3" y="10" width="5" height="5" rx="1" /><rect x="9.5" y="10" width="5" height="5" rx="1" /><rect x="16" y="10" width="5" height="5" rx="1" />
+          <rect x="3" y="16" width="5" height="5" rx="1" /><rect x="9.5" y="16" width="5" height="5" rx="1" /><rect x="16" y="16" width="5" height="5" rx="1" />
+        </svg>
       </button>
-      <button class="tool-btn" id="btn-theme" type="button" title="Alternar Tema Laboratório / Projetor">
-        <span class="tool-icon">☀️</span>
-        <span class="tool-label">Projetor</span>
+      <button class="tool-icon-btn" id="btn-theme" type="button" data-tip="Tema Projetor / Escuro" aria-label="Alternar tema">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+        </svg>
+        <svg class="icon-moon hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
       </button>
-      <button class="tool-btn" id="btn-present" type="button" title="Modo Apresentação (oculta barra lateral)">
-        <span class="tool-icon">⛶</span>
-        <span class="tool-label">Apresentação</span>
+      <button class="tool-icon-btn" id="btn-present" type="button" data-tip="Modo Apresentação (F)" aria-label="Modo Apresentação">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" />
+        </svg>
       </button>
+      <button type="button" class="info-dot" data-info="shortcuts" data-tip="Atalhos e ajuda" aria-label="Atalhos de teclado">i</button>
     </div>
   </header>
 
   <main class="layout">
     <aside class="sidebar" id="sidebar" aria-label="Catálogo de simuladores">
       <div class="sidebar-head">
-        <span class="sidebar-title">Catálogo</span>
+        <span class="sidebar-title">Simuladores</span>
         <button type="button" class="info-dot" data-info="sidebar" aria-label="Como usar o catálogo">i</button>
-        <button type="button" class="icon-btn" id="btn-sidebar-close" title="Recolher catálogo" aria-label="Recolher catálogo">«</button>
+        <button type="button" class="icon-btn" id="btn-sidebar-close" data-tip="Recolher catálogo" aria-label="Recolher catálogo">«</button>
       </div>
       <div class="sidebar-search">
         <span class="search-icon" aria-hidden="true">⌕</span>
-        <input id="sim-search" type="search" placeholder="Buscar tema, capítulo ou lei..." autocomplete="off" />
+        <input id="sim-search" type="search" placeholder="Buscar... (/)" autocomplete="off" />
       </div>
       <div class="sim-list" id="sim-list">
         <!-- Populated by main.js -->
@@ -76,15 +83,13 @@
     <section class="workspace" id="workspace" data-year-accent="3">
       <div class="sim-header">
         <div class="sim-title-block">
-          <div class="badge-row">
-            <span class="badge" id="sim-badge">3º Ano</span>
-            <span class="tag-3d hidden" id="sim-tag-3d">3D INTERATIVO</span>
-          </div>
           <div class="title-row">
+            <span class="badge" id="sim-badge">3º Ano</span>
             <h2 id="sim-title">Carregando...</h2>
-            <button type="button" class="info-dot info-dot-lg" data-info="sim" aria-label="Como usar este simulador">i</button>
+            <span class="tag-3d hidden" id="sim-tag-3d">3D</span>
+            <button type="button" class="info-dot info-dot-lg" data-info="sim" data-tip="Descrição e como usar" aria-label="Como usar este simulador">i</button>
           </div>
-          <p id="sim-desc"></p>
+          <p id="sim-desc" class="hidden"></p>
         </div>
         <div class="sim-actions" id="sim-actions"></div>
       </div>
@@ -94,12 +99,27 @@
           <div class="canvas-bar">
             <div class="canvas-hint">
               <span class="live-dot" aria-hidden="true"></span>
-              <span id="canvas-hint-text">Arraste e clique diretamente no laboratório</span>
+              <span id="canvas-hint-text">Interativo</span>
             </div>
             <div class="canvas-bar-actions">
-              <button class="mini-btn" id="btn-share" type="button" title="Copiar link direto deste simulador para alunos">🔗 Link</button>
-              <button class="mini-btn" id="btn-snapshot" type="button" title="Baixar captura PNG para provas ou slides">📸 PNG</button>
-              <button class="mini-btn" id="btn-fullscreen" type="button" title="Tela Cheia Real">⛶ Tela Cheia</button>
+              <button class="mini-icon-btn" id="btn-share" type="button" data-tip="Copiar link deste simulador" aria-label="Copiar link">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+              </button>
+              <button class="mini-icon-btn" id="btn-snapshot" type="button" data-tip="Salvar imagem PNG" aria-label="Salvar captura PNG">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </button>
+              <button class="mini-icon-btn" id="btn-fullscreen" type="button" data-tip="Tela cheia" aria-label="Tela cheia">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              </button>
             </div>
           </div>
           <canvas id="sim-canvas" width="840" height="500"></canvas>
@@ -108,7 +128,7 @@
             <header class="panel-head">
               <button type="button" class="panel-toggle" aria-expanded="true">
                 <span class="chev" aria-hidden="true">▾</span>
-                <span class="panel-title">Telemetria ao vivo</span>
+                <span class="panel-title">Telemetria</span>
               </button>
               <button type="button" class="info-dot" data-info="telemetry" aria-label="O que é a telemetria">i</button>
             </header>
@@ -132,18 +152,18 @@
             </div></div>
           </section>
 
-          <section class="panel" id="panel-layers" data-collapsible>
+          <section class="panel" id="panel-layers" data-collapsible data-default-collapsed="1">
             <header class="panel-head">
-              <button type="button" class="panel-toggle" aria-expanded="true">
+              <button type="button" class="panel-toggle" aria-expanded="false">
                 <span class="chev" aria-hidden="true">▾</span>
-                <span class="panel-title">Camadas <span class="panel-tag">avançado</span></span>
+                <span class="panel-title">Camadas</span>
                 <span class="layers-badge hidden" id="layers-badge"></span>
               </button>
               <button type="button" class="info-dot" data-info="layers" aria-label="Como usar as camadas">i</button>
             </header>
             <div class="panel-body"><div class="panel-inner">
               <div class="layers-toolbar">
-                <span class="layers-hint">Reduza a opacidade ou oculte elementos do simulador</span>
+                <span class="layers-hint">Opacidade por elemento</span>
                 <button type="button" class="link-btn" id="btn-layers-reset">Restaurar</button>
               </div>
               <div class="layers-list" id="layers-list"></div>
@@ -151,15 +171,6 @@
           </section>
         </div>
       </div>
-
-      <footer class="shortcut-footer" aria-label="Atalhos de teclado">
-        <span><kbd>Espaço</kbd> Pausar / Continuar</span>
-        <span><kbd>F</kbd> Apresentação</span>
-        <span><kbd>T</kbd> Tabela Periódica</span>
-        <span><kbd>/</kbd> Buscar simulador</span>
-        <span><kbd>Alt</kbd> + <kbd>←</kbd><kbd>→</kbd> Trocar simulador</span>
-        <span><kbd>Esc</kbd> Sair</span>
-      </footer>
     </section>
   </main>
 

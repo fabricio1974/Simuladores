@@ -7,7 +7,7 @@ export const gravity3dSim = {
   yearLabel: '1º Ano • Gravitação 3D',
   cap: 'Cap. 17 — Gravitação Universal e Leis de Kepler',
   title: 'Gravitação 3D: Órbitas e Leis de Kepler',
-  desc: 'Arraste no fundo para girar a órbita em 3D! Arraste o planeta ou a ponta verde da velocidade v⃗ (estilingue orbital) e ative os setores de áreas iguais (2ª Lei de Kepler)!',
+  desc: 'Arraste no fundo para girar a órbita em 3D! Arraste o planeta ou a ponta verde da velocidade v (estilingue orbital) e ative os setores de áreas iguais (2ª Lei de Kepler)!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const GM_BASE = 2800000; // px^3 / s^2
@@ -116,7 +116,7 @@ export const gravity3dSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar vetores 3D (v⃗ e F⃗_g)',
+      label: 'Mostrar vetores 3D (v e F_g)',
       checked: state.showVectors,
       onChange: (v) => { state.showVectors = v; },
     });
@@ -125,7 +125,7 @@ export const gravity3dSim = {
       'F_g = G·M·m / r²   |   v_esc = √(2GM / r)',
       '2ª Lei: áreas varridas em Δt iguais são iguais!',
       '3ª Lei: T² / a³ = constante',
-      'Arraste fundo = girar 3D | Arraste v⃗ = estilingue!'
+      'Arraste fundo = girar 3D | Arraste v = estilingue!'
     ]);
 
     // Project screen point onto orbital plane y = 0 using exact perspective intersection
@@ -391,7 +391,7 @@ export const gravity3dSim = {
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 13px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Gravitação Universal 3D — Arraste o fundo p/ girar • Puxe a ponta verde v⃗ para lançar!', cx, 28);
+      ctx.fillText('Gravitação Universal 3D — Arraste o fundo p/ girar • Puxe a ponta verde v para lançar!', cx, 28);
     }
 
     function destroy() {

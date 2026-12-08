@@ -79,13 +79,13 @@ export const inductionSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar linhas de campo B⃗ do ímã',
+      label: 'Mostrar linhas de campo B do ímã',
       checked: state.showFieldLines,
       onChange: (v) => { state.showFieldLines = v; },
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar campo induzido B⃗_ind (Lenz)',
+      label: 'Mostrar campo induzido B_ind (Lenz)',
       checked: state.showLenz,
       onChange: (v) => { state.showLenz = v; },
     });
@@ -262,7 +262,7 @@ export const inductionSim = {
         ctx.fillStyle = '#34d399';
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('B⃗ induzido (Lei de Lenz)', coilX, coilY - 96);
+        ctx.fillText('B induzido (Lei de Lenz)', coilX, coilY - 96);
       }
 
       // Wires from coil to Lamp & Galvanometer

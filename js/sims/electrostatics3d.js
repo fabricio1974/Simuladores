@@ -128,7 +128,7 @@ export const electrostatics3dSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar vetores de Campo E⃗',
+      label: 'Mostrar vetores de Campo E',
       checked: state.showFieldArrows,
       onChange: (v) => { state.showFieldArrows = v; },
     });
@@ -484,7 +484,7 @@ export const electrostatics3dSim = {
           ctx.fillStyle = '#34d399';
           ctx.font = 'bold 11px JetBrains Mono, monospace';
           ctx.textAlign = 'center';
-          ctx.fillText('E⃗_ind (oposto) ⇒ E⃗_ext + E⃗_ind = 0', cx, cy - 86);
+          ctx.fillText('E_ind (oposto) ⇒ E_ext + E_ind = 0', cx, cy - 86);
           ctx.restore();
         }
       }

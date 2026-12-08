@@ -328,7 +328,7 @@ export const mhsSim = {
         drawArrow(ctx, bx, springY + 38, bx + vPx, springY + 38, '#34d399', 2.4);
         ctx.fillStyle = '#34d399';
         ctx.font = 'bold 10px JetBrains Mono, monospace';
-        ctx.fillText('v⃗', bx + vPx + Math.sign(vPx) * 8, springY + 41);
+        ctx.fillText('v', bx + vPx + Math.sign(vPx) * 8, springY + 41);
       }
 
       // MCU Reference Circle (shrinks dynamically with current instantaneous amplitude envelope when damped!)

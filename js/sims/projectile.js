@@ -390,7 +390,7 @@ export const projectileSim = {
         ctx.textAlign = 'left';
         ctx.fillStyle = '#34d399'; ctx.fillText('→ vₓ (constante)', 22, 33);
         ctx.fillStyle = '#f87171'; ctx.fillText('→ vᵧ (varia c/ g)', 22, 51);
-        ctx.fillStyle = '#38bdf8'; ctx.fillText('→ v⃗ resultante', 22, 69);
+        ctx.fillStyle = '#38bdf8'; ctx.fillText('→ v resultante', 22, 69);
       }
     }
 

@@ -1,5 +1,6 @@
 import { addSlider, addSelect, addCheckbox, addButtonGroup, addInfoBox, setTelemetry, drawArrow } from '../ui.js';
 import { createCamera3D, drawSphere3D, renderScene3D } from '../engine3d.js';
+import { getElementByZ } from '../periodic.js';
 
 // Atom palette for 3D molecules
 const CPK = {
@@ -32,7 +33,7 @@ const MATERIALS = {
     macroKind: 'water', microKind: 'hbonds', molKind: 'water3d',
     descMacro: 'Gota de água líquida. Apesar de neutra no total, suas moléculas são dipolos elétricos permanentes!',
     descMicro: 'Rede dinâmica de pontes de hidrogênio: o polo negativo (O) atrai os polos positivos (H) de moléculas vizinhas.',
-    descMol: 'Molécula angular 3D (104,5°) de H₂O com dipolo elétrico (δ⁻ no Oxigênio, δ⁺ nos Hidrogênios). Ative o Campo E⃗ para vê-la girar e se alinhar!',
+    descMol: 'Molécula angular 3D (104,5°) de H₂O com dipolo elétrico (δ⁻ no Oxigênio, δ⁺ nos Hidrogênios). Ative o Campo E para vê-la girar e se alinhar!',
   },
   Salt: {
     key: 'Salt', name: 'Sal de Cozinha (NaCl)', formula: 'NaCl', focusAtom: 'Sódio (do sal)', symbol: 'Na',
@@ -72,7 +73,7 @@ const MATERIALS = {
     macroKind: 'plastic', microKind: 'polymerWeb', molKind: 'polyethylene3d',
     descMacro: 'Plástico polietileno (usado para encapar fios elétricos): excelente isolante porque todos os elétrons estão presos em ligações covalentes.',
     descMicro: 'Longas cadeias poliméricas emaranhadas como fios de espaguete, dando flexibilidade e resistência ao material.',
-    descMol: 'Cadeia carbônica 3D em zigue-zague (−CH₂−CH₂−)ₙ sem elétrons livres. Mesmo aplicando Campo E⃗, não há corrente elétrica!',
+    descMol: 'Cadeia carbônica 3D em zigue-zague (−CH₂−CH₂−)ₙ sem elétrons livres. Mesmo aplicando Campo E, não há corrente elétrica!',
   },
   Au: {
     key: 'Au', name: 'Ouro (Lâmina de Rutherford)', formula: 'Au', focusAtom: 'Ouro', symbol: 'Au',
@@ -122,7 +123,7 @@ const MATERIALS = {
     macroKind: 'metal', microKind: 'grains', molKind: 'graphite3d',
     descMacro: 'Grafite de lápis: embora feito só de Carbono (não-metal), conduz eletricidade graças aos elétrons livres entre suas camadas!',
     descMicro: 'Lâminas microscópicas empilhadas que deslizam facilmente umas sobre as outras (por isso o lápis risca o papel!).',
-    descMol: 'Folhas hexagonais 3D de grafeno empilhadas com elétrons π deslocalizados que se movem livremente sob Campo E⃗.',
+    descMol: 'Folhas hexagonais 3D de grafeno empilhadas com elétrons π deslocalizados que se movem livremente sob Campo E.',
   },
 };
 
@@ -466,12 +467,14 @@ export const matterScaleSim = {
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
       matKey: 'Soap',
+      focusZ: 0, // 0 = padrão do material; > 0 = elemento específico (Z=1..118)
       logScale: -8.8, // Starts right on 3D Molecule view so students immediately see 3D everyday molecules!
       targetLogScale: -8.8,
       atomModel: 'quantum',
       nucleonType: 'proton',
       temperature: 300,
       showForces: true,
+      showBondElectrons: true,
       electricField: false,
       showLabels: true,
       playing: true,
@@ -516,15 +519,40 @@ export const matterScaleSim = {
       });
     }
 
+    function getActiveAtom(mat) {
+      if (state.focusZ > 0) {
+        const el = getElementByZ(state.focusZ);
+        if (el) {
+          return {
+            focusAtom: el.name,
+            symbol: el.sym,
+            Z: el.z,
+            N: el.neutrons,
+            A: el.A,
+            shells: el.shells,
+          };
+        }
+      }
+      return {
+        focusAtom: mat.focusAtom,
+        symbol: mat.symbol,
+        Z: mat.Z,
+        N: mat.N,
+        A: mat.A,
+        shells: mat.shells,
+      };
+    }
+
     function rebuildMaterial() {
       const mat = MATERIALS[state.matKey];
       state.mol3D = buildMolecule3D(mat.molKind, mat);
 
-      // Rebuild 3D Nucleus for focus atom
-      const total = Math.min(mat.A, 48);
-      const protonsVis = mat.A === 1 ? 1 : Math.max(1, Math.round((mat.Z / mat.A) * total));
+      // Rebuild 3D Nucleus for active focus atom (default of material or user-chosen Z)
+      const atom = getActiveAtom(mat);
+      const total = Math.min(atom.A, 48);
+      const protonsVis = atom.A === 1 ? 1 : Math.max(1, Math.round((atom.Z / atom.A) * total));
       const list = [];
-      let s = mat.Z * 97 + mat.A * 13;
+      let s = atom.Z * 97 + atom.A * 13;
       const r2 = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
       for (let i = 0; i < total; i++) {
         if (total === 1) {
@@ -611,6 +639,58 @@ export const matterScaleSim = {
       },
     });
 
+    const atomSel = addSelect(controlsEl, {
+      label: 'Átomo em Foco (Zoom 10⁻¹⁰ / 10⁻¹⁴ m)',
+      value: '0',
+      options: [
+        { value: '0', label: 'Padrão do Material (Automático)' },
+        { value: '1', label: 'Hidrogênio (H • Z=1)' },
+        { value: '2', label: 'Hélio (He • Z=2)' },
+        { value: '6', label: 'Carbono (C • Z=6)' },
+        { value: '7', label: 'Nitrogênio (N • Z=7)' },
+        { value: '8', label: 'Oxigênio (O • Z=8)' },
+        { value: '11', label: 'Sódio (Na • Z=11)' },
+        { value: '14', label: 'Silício (Si • Z=14)' },
+        { value: '17', label: 'Cloro (Cl • Z=17)' },
+        { value: '26', label: 'Ferro (Fe • Z=26)' },
+        { value: '29', label: 'Cobre (Cu • Z=29)' },
+        { value: '47', label: 'Prata (Ag • Z=47)' },
+        { value: '79', label: 'Ouro (Au • Z=79)' },
+        { value: '92', label: 'Urânio (U • Z=92)' },
+      ],
+      onChange: (v) => {
+        state.focusZ = parseInt(v, 10) || 0;
+        rebuildMaterial();
+        refreshInfoBox();
+      },
+    });
+
+    function applyExternalFocusAtom(el) {
+      if (!el || !el.z) return;
+      const val = String(el.z);
+      if (!Array.from(atomSel.options).some((o) => o.value === val)) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = `${el.name} (${el.sym} • Z=${el.z})`;
+        atomSel.appendChild(opt);
+      }
+      atomSel.value = val;
+      state.focusZ = el.z;
+      state.autoTour = false;
+      tourBtn.textContent = '▶ Viagem Automática';
+      state.targetLogScale = -10.2;
+      rebuildMaterial();
+      refreshInfoBox();
+    }
+
+    const onExternalFocusAtom = (ev) => applyExternalFocusAtom(ev.detail);
+    window.addEventListener('fisicalab:focus-atom', onExternalFocusAtom);
+    if (window.__fisicaLabFocusAtom) {
+      const pending = window.__fisicaLabFocusAtom;
+      window.__fisicaLabFocusAtom = null;
+      applyExternalFocusAtom(pending);
+    }
+
     const zoomSlider = addSlider(controlsEl, {
       label: 'Escala de Zoom (10ˣ m)',
       min: -18.0, max: -2.0, step: 0.05, value: state.logScale,
@@ -666,6 +746,12 @@ export const matterScaleSim = {
     });
 
     addCheckbox(controlsEl, {
+      label: 'Mostrar elétrons da ligação química',
+      checked: state.showBondElectrons,
+      onChange: (v) => { state.showBondElectrons = v; },
+    });
+
+    addCheckbox(controlsEl, {
       label: 'Mostrar forças e interações',
       checked: state.showForces,
       onChange: (v) => { state.showForces = v; },
@@ -693,12 +779,13 @@ export const matterScaleSim = {
       scaleBtns.setActive(lv.id);
 
       let body = '';
+      const atom = getActiveAtom(mat);
       if (lv.id === 'macro') body = mat.descMacro;
       else if (lv.id === 'micro') body = mat.descMicro;
       else if (lv.id === 'molecule') body = mat.descMol;
-      else if (lv.id === 'atom') body = `Átomo em foco: <strong>${mat.focusAtom} (${mat.symbol})</strong> com ${mat.Z} elétrons em ${mat.shells.length} camada(s). Clique no átomo para excitar um elétron!`;
+      else if (lv.id === 'atom') body = `Átomo em foco: <strong>${atom.focusAtom} (${atom.symbol})</strong> — ${atom.Z}p⁺, ${atom.N}n⁰, ${atom.Z}e⁻ em ${atom.shells.length} camada(s). Clique para excitar um elétron!`;
       else if (lv.id === 'void') body = 'Mais de 99,9999999999% do átomo é espaço vazio permeado por campos eletromagnéticos.';
-      else if (lv.id === 'nucleus') body = `Núcleo de <strong>${mat.focusAtom}</strong> (${mat.Z}p⁺ + ${mat.N}n⁰). A Força Nuclear Forte vence a repulsão entre prótons.`;
+      else if (lv.id === 'nucleus') body = `Núcleo de <strong>${atom.focusAtom} (${atom.symbol})</strong> (${atom.Z}p⁺ + ${atom.N}n⁰). A Força Nuclear Forte vence a repulsão entre prótons.`;
       else if (lv.id === 'nucleon') body = 'Prótons (uud) e nêutrons (udd) são formados por 3 quarks confinados por glúons (energia dos glúons gera ~99% da massa!).';
       else body = `Selecionada: <strong>${state.selectedParticle.name} (${state.selectedParticle.sym})</strong> — ${state.selectedParticle.role}`;
 
@@ -841,11 +928,12 @@ export const matterScaleSim = {
       }
 
       const mat = MATERIALS[state.matKey];
-      const rNucleus = 1.2 * Math.cbrt(mat.A);
+      const atom = getActiveAtom(mat);
+      const rNucleus = 1.2 * Math.cbrt(atom.A);
       setTelemetry(telemetryEl, [
         ['Escala', formatScale(state.logScale)],
         ['Material', `${mat.name} (${mat.formula})`],
-        ['Foco Atômico', `${mat.symbol} (Z=${mat.Z}, A=${mat.A})`],
+        ['Foco Atômico', `${atom.symbol} (Z=${atom.Z}, A=${atom.A})`],
         ['R núcleo', `${rNucleus.toFixed(2)} fm`],
         ['Interação', 'Arraste = girar 3D | Scroll = zoom'],
       ]);
@@ -1196,7 +1284,95 @@ export const matterScaleSim = {
           }))
         : [];
 
-      renderScene3D(ctx, cam, cx, cy, zoomScale, [...vibratedAtoms, ...extraElectrons], state.mol3D.bonds);
+      // Atomic Chemical Bond Visualization: shared valence electron pairs (covalent) or transfer (ionic)!
+      const bondElectrons = [];
+      if (state.showBondElectrons && !mat.freeElectrons) {
+        if (mat.key === 'Salt') {
+          // Ionic bond: show valence electron transferring from Na+ to Cl- along nearest pairs
+          for (let bIdx = 0; bIdx < Math.min(6, state.mol3D.bonds.length); bIdx++) {
+            const b = state.mol3D.bonds[bIdx];
+            const a = vibratedAtoms[b.i], c = vibratedAtoms[b.j];
+            if (!a || !c) continue;
+            const isANa = a.label === 'Na⁺';
+            const src = isANa ? a : c;
+            const dst = isANa ? c : a;
+            const frac = (state.t * 0.75 + bIdx * 0.27) % 1;
+            const arc = Math.sin(frac * Math.PI) * 18;
+            bondElectrons.push({
+              x: src.x + (dst.x - src.x) * frac,
+              y: src.y + (dst.y - src.y) * frac - arc,
+              z: src.z + (dst.z - src.z) * frac,
+              r: 4.6, light: '#fef08a', main: '#fbbf24', dark: '#b45309', glow: true,
+            });
+          }
+        } else {
+          // Covalent bond: figure-8 shared valence electron pairs oscillating between bonded nuclei!
+          const maxShow = Math.min(18, state.mol3D.bonds.length);
+          for (let bIdx = 0; bIdx < maxShow; bIdx++) {
+            const b = state.mol3D.bonds[bIdx];
+            const a = vibratedAtoms[b.i], c = vibratedAtoms[b.j];
+            if (!a || !c) continue;
+            const dx = c.x - a.x, dy = c.y - a.y, dz = c.z - a.z;
+            const len = Math.hypot(dx, dy, dz) || 1;
+            // Perpendicular vector for figure-8 orbital excursion
+            let px = -dy, py = dx, pz = 0;
+            const plen = Math.hypot(px, py, pz);
+            if (plen < 0.01) { px = 0; py = -dz; pz = dy; }
+            const pNorm = Math.hypot(px, py, pz) || 1;
+            px /= pNorm; py /= pNorm; pz /= pNorm;
+            // Polar bias in Water (H2O): electrons spend more time near Oxygen (δ-)
+            const bias = mat.key === 'Water' ? (a.label === 'O' ? -0.18 : c.label === 'O' ? 0.18 : 0) : 0;
+            const pairs = b.double ? 2 : 1;
+            for (let p = 0; p < pairs; p++) {
+              for (let eSide = 0; eSide < 2; eSide++) {
+                const ph = state.t * 3.1 + bIdx * 0.9 + p * 1.4 + eSide * Math.PI;
+                const u = 0.5 + bias + 0.44 * Math.sin(ph); // travels between atom A and atom B
+                const lateral = Math.sin(2 * ph) * (10 + p * 6); // figure-8 loop passing right through overlap!
+                bondElectrons.push({
+                  x: a.x + dx * u + px * lateral,
+                  y: a.y + dy * u + py * lateral,
+                  z: a.z + dz * u + pz * lateral,
+                  r: 4.2, light: '#ffffff', main: eSide === 0 ? '#38bdf8' : '#fbbf24', dark: '#0369a1', glow: true,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      renderScene3D(ctx, cam, cx, cy, zoomScale, [...vibratedAtoms, ...extraElectrons, ...bondElectrons], state.mol3D.bonds);
+
+      // Shared electron overlap glow & bond mechanism pill
+      if (state.showBondElectrons && state.showLabels) {
+        if (mat.key === 'Water') {
+          const oAtom = vibratedAtoms[0];
+          if (oAtom) {
+            const op = cam.project(oAtom.x, oAtom.y - 30, oAtom.z, cx, cy, zoomScale);
+            ctx.fillStyle = '#f87171';
+            ctx.font = 'bold 12px JetBrains Mono, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('δ⁻ (atrai e⁻)', op.sx, op.sy);
+          }
+        }
+        const bondMsg = mat.freeElectrons
+          ? 'Ligação Metálica: cátions fixos + mar de elétrons livres (e⁻)'
+          : mat.key === 'Salt'
+          ? 'Ligação Iônica: transferência de e⁻ (Na → Cl) formando Na⁺ e Cl⁻'
+          : mat.key === 'Water'
+          ? 'Ligação Covalente Polar: pares de e⁻ compartilhados puxados para o O (δ⁻)'
+          : 'Ligação Covalente: pares de elétrons (e⁻) compartilhados em órbita entre os átomos';
+        ctx.fillStyle = 'rgba(12, 19, 36, 0.82)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(cx - 260, h - 78, 520, 24, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#bae6fd';
+        ctx.font = '600 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(bondMsg, cx, h - 62);
+      }
 
       // External Electric Field overlay
       if (state.electricField && state.showForces) {
@@ -1205,10 +1381,10 @@ export const matterScaleSim = {
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
         const msg = mat.freeElectrons
-          ? 'Campo E⃗ → Elétrons livres derivam (corrente!)'
+          ? 'Campo E → Elétrons livres derivam (corrente!)'
           : mat.key === 'Water'
-          ? 'Campo E⃗ → Dipolo H₂O gira e se alinha!'
-          : 'Campo E⃗ → Isolante (elétrons presos)';
+          ? 'Campo E → Dipolo H₂O gira e se alinha!'
+          : 'Campo E → Isolante (elétrons presos)';
         ctx.fillText(msg, w - 165, 48);
       }
 
@@ -1236,7 +1412,8 @@ export const matterScaleSim = {
       const cx = w / 2, cy = h / 2;
       const zoomScale = Math.pow(10, (-10.2 - state.logScale) * 0.6);
 
-      const shells = mat.shells;
+      const atom = getActiveAtom(mat);
+      const shells = atom.shells;
       const maxR = 175;
       const minR = 52;
       const shellStep = shells.length > 1 ? (maxR - minR) / (shells.length - 1) : 0;
@@ -1339,7 +1516,7 @@ export const matterScaleSim = {
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`Átomo 3D: ${mat.focusAtom} (${mat.symbol}) — ${mat.Z}e⁻  •  Clique para disparar fóton`, cx, 32);
+        ctx.fillText(`Átomo 3D: ${atom.focusAtom} (${atom.symbol}) — ${atom.Z}p⁺, ${atom.N}n⁰, ${atom.Z}e⁻`, cx, 32);
       }
       ctx.restore();
     }
@@ -1411,9 +1588,10 @@ export const matterScaleSim = {
       ctx.save();
       ctx.globalAlpha = alpha;
       const cx = w / 2, cy = h / 2;
+      const atom = getActiveAtom(mat);
       const zoomScale = Math.pow(10, (-14.5 - state.logScale) * 0.55);
-      const clusterR = mat.A === 1 ? 1 : 24 + Math.cbrt(mat.A) * 21;
-      const nucR = mat.A === 1 ? 36 : 19;
+      const clusterR = atom.A === 1 ? 1 : 24 + Math.cbrt(atom.A) * 21;
+      const nucR = atom.A === 1 ? 36 : 19;
 
       if (state.showForces) {
         const glow = ctx.createRadialGradient(cx, cy, clusterR * 0.3, cx, cy, (clusterR + 55) * zoomScale);
@@ -1438,11 +1616,11 @@ export const matterScaleSim = {
       renderScene3D(ctx, cam, cx, cy, zoomScale, atoms, []);
 
       if (state.showLabels) {
-        const rFm = (1.2 * Math.cbrt(mat.A)).toFixed(2);
+        const rFm = (1.2 * Math.cbrt(atom.A)).toFixed(2);
         ctx.fillStyle = '#e8eefc';
         ctx.font = '600 13px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`Núcleo 3D de ${mat.focusAtom} (${mat.Z}p⁺ + ${mat.N}n⁰) • R ≈ ${rFm} fm • Arraste para girar`, cx, 32);
+        ctx.fillText(`Núcleo 3D de ${atom.focusAtom} (${atom.Z}p⁺ + ${atom.N}n⁰) • R ≈ ${rFm} fm`, cx, 32);
       }
       ctx.restore();
     }
@@ -1753,6 +1931,7 @@ export const matterScaleSim = {
 
     function destroy() {
       cam.destroy();
+      window.removeEventListener('fisicalab:focus-atom', onExternalFocusAtom);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);

@@ -14,7 +14,7 @@ export const magneticForceSim = {
   yearLabel: '3º Ano • Eletromagnetismo',
   cap: 'Cap. 14 — Força Magnética 2D & Hélice 3D (Aurora)',
   title: 'Força Magnética: Seletor 2D e Hélice 3D',
-  desc: 'Dispare partículas em campo B⃗! No modo 2D, arraste o canhão e compare rastros no Seletor de Velocidades. No modo 3D, varie o ângulo θ e gire a trajetória helicoidal (como na Aurora Boreal)!',
+  desc: 'Dispare partículas em campo B! No modo 2D, arraste o canhão e compare rastros no Seletor de Velocidades. No modo 3D, varie o ângulo θ e gire a trajetória helicoidal (como na Aurora Boreal)!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
@@ -129,7 +129,7 @@ export const magneticForceSim = {
     });
 
     addButtonGroup(controlsEl, {
-      label: 'Sentido do Campo B⃗ (Modo 2D)',
+      label: 'Sentido do Campo B (Modo 2D)',
       columns: 2,
       value: '1',
       options: [
@@ -140,7 +140,7 @@ export const magneticForceSim = {
     });
 
     addSlider(controlsEl, {
-      label: 'Ângulo θ com B⃗ (Modo 3D)',
+      label: 'Ângulo θ com B (Modo 3D)',
       min: 15, max: 90, step: 1, value: state.angleDeg, unit: '°',
       onChange: (v) => { state.angleDeg = v; launch(); },
     });
@@ -166,7 +166,7 @@ export const magneticForceSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar vetores (v⃗, F⃗m, F⃗e)',
+      label: 'Mostrar vetores (v, Fm, Fe)',
       checked: state.showVectors,
       onChange: (v) => { state.showVectors = v; },
     });
@@ -301,7 +301,7 @@ export const magneticForceSim = {
       const bLbl = cam.project(268, -110, 0, cx, cy, 1);
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 12px JetBrains Mono, monospace';
-      ctx.fillText('B⃗ (campo uniforme)', bLbl.sx - 65, bLbl.sy - 8);
+      ctx.fillText('B (campo uniforme)', bLbl.sx - 65, bLbl.sy - 8);
 
       // Glowing 3D Helical Trail
       const pInfo = PARTICLES[state.particleKey];
@@ -347,9 +347,9 @@ export const magneticForceSim = {
       ctx.strokeRect(14, 14, 165, 72);
       ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#34d399'; ctx.fillText('→ v⃗  Velocidade', 24, 34);
-      ctx.fillStyle = '#f87171'; ctx.fillText('→ F⃗m Força Magnética', 24, 53);
-      ctx.fillStyle = '#38bdf8'; ctx.fillText('→ B⃗  Campo Magnético', 24, 72);
+      ctx.fillStyle = '#34d399'; ctx.fillText('→ v  Velocidade', 24, 34);
+      ctx.fillStyle = '#f87171'; ctx.fillText('→ Fm Força Magnética', 24, 53);
+      ctx.fillStyle = '#38bdf8'; ctx.fillText('→ B  Campo Magnético', 24, 72);
     }
 
     function draw2D(w, h) {

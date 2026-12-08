@@ -17,7 +17,7 @@ export const emWave3dSim = {
   yearLabel: '3º Ano • Eletromagnetismo 3D',
   cap: 'Cap. 17 — Ondas Eletromagnéticas, Polarização e Espectro',
   title: 'Onda Eletromagnética 3D, Polarizador e Espectro',
-  desc: 'Arraste para girar a onda EM em 3D (observe E⃗ ⊥ B⃗ ⊥ c⃗!), ative o Filtro Polarizador 3D (Lei de Malus) e clique nas 7 faixas do Espectro Eletromagnético na base!',
+  desc: 'Arraste para girar a onda EM em 3D (observe E, B e c a 90° entre si!), ative o Filtro Polarizador 3D (Lei de Malus) e clique nas 7 faixas do Espectro Eletromagnético na base!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
@@ -44,7 +44,7 @@ export const emWave3dSim = {
 
     const frontBtn = document.createElement('button');
     frontBtn.className = 'btn';
-    frontBtn.textContent = '👁️ Vista Frontal (E ⊥ B)';
+    frontBtn.textContent = '👁️ Vista Frontal (E x B = 90°)';
     frontBtn.onclick = () => { cam.rotX = 0.05; cam.rotY = -1.52; };
 
     const isoBtn = document.createElement('button');
@@ -67,7 +67,7 @@ export const emWave3dSim = {
       columns: 2,
       value: state.polMode,
       options: [
-        { value: 'linear', label: 'Linear (E ∥ Y)' },
+        { value: 'linear', label: 'Linear (eixo Y)' },
         { value: 'circular', label: 'Circular (Hélice)' },
       ],
       onChange: (v) => { state.polMode = v; },
@@ -86,14 +86,14 @@ export const emWave3dSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar Campo Magnético B⃗ (ciano)',
+      label: 'Mostrar Campo Magnético B (ciano)',
       checked: state.showB,
       onChange: (v) => { state.showB = v; },
     });
 
     addFormulaBox(controlsEl, [
       'c = λ · f = 3,0×10⁸ m/s  (no vácuo)',
-      'E⃗ ⊥ B⃗ ⊥ c⃗  (onda transversal)',
+      'E, B e c perpendiculares (90° • transversal)',
       'Lei de Malus: I = I₀ · cos²(α)  (90° = bloqueio!)'
     ]);
 
@@ -218,7 +218,7 @@ export const emWave3dSim = {
       drawArrow(ctx, ax1.sx, ax1.sy, ax2.sx, ax2.sy, 'rgba(148, 163, 184, 0.55)', 2);
       ctx.fillStyle = '#94a3b8';
       ctx.font = 'bold 12px JetBrains Mono, monospace';
-      ctx.fillText('c⃗ (propagação)', ax2.sx - 35, ax2.sy - 10);
+      ctx.fillText('c (propagação)', ax2.sx - 35, ax2.sy - 10);
 
       // Compute E and B field vector at any x along [-265, 265]
       const sampleField = (x) => {
@@ -300,8 +300,8 @@ export const emWave3dSim = {
       ctx.strokeRect(16, 40, 178, 52);
       ctx.font = '11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillStyle = band.col; ctx.fillText('→ E⃗ Campo Elétrico', 24, 59);
-      ctx.fillStyle = '#38bdf8'; ctx.fillText('→ B⃗ Campo Magnético', 24, 78);
+      ctx.fillStyle = band.col; ctx.fillText('→ E Campo Elétrico', 24, 59);
+      ctx.fillStyle = '#38bdf8'; ctx.fillText('→ B Campo Magnético', 24, 78);
 
       drawSpectrumBar();
     }

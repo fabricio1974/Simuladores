@@ -80,14 +80,14 @@ export const electricFieldSim = {
     });
 
     addCheckbox(controlsEl, {
-      label: 'Mostrar grade de vetores E⃗',
+      label: 'Mostrar grade de vetores E',
       checked: state.showGridVectors,
       onChange: (v) => { state.showGridVectors = v; },
     });
 
     addFormulaBox(controlsEl, [
       'E = k·|Q| / d²   |   V = k·Q / d',
-      'Equipotenciais são ⊥ às linhas de E⃗',
+      'Equipotenciais são perpendiculares (90°) às linhas de E',
       'Clique carga = inverte (+↔−) | 2× clique = nova'
     ]);
 
@@ -181,7 +181,7 @@ export const electricFieldSim = {
       const eMag = Math.hypot(ex, ey);
       setTelemetry(telemetryEl, [
         ['Cargas', `${state.charges.length}`],
-        ['|E⃗| em q₀', `${eMag.toFixed(2)} N/C`],
+        ['|E| em q₀', `${eMag.toFixed(2)} N/C`],
         ['Potencial V', `${V >= 0 ? '+' : ''}${V.toFixed(1)} V`],
         ['Dica', 'Clique = inverter sinal | Arraste p/ 🗑️ = apagar'],
       ]);
@@ -344,7 +344,7 @@ export const electricFieldSim = {
       ctx.fillStyle = '#fbbf24';
       ctx.font = 'bold 10px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`|E⃗| = ${mag.toFixed(1)} N/C`, bx + 8, by + 13);
+      ctx.fillText(`|E| = ${mag.toFixed(1)} N/C`, bx + 8, by + 13);
       ctx.fillStyle = V >= 0 ? '#fca5a5' : '#bae6fd';
       ctx.fillText(`V = ${V >= 0 ? '+' : ''}${V.toFixed(1)} V`, bx + 8, by + 27);
     }

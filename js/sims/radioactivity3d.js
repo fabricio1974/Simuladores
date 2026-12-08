@@ -310,7 +310,7 @@ export const radioactivity3dSim = {
         setTelemetry(telemetryEl, [
           ['Feixes', 'α (+2e) • β⁻ (−e) • γ (0)'],
           ['Contador Geiger', `${Math.round(state.geigerRate * 12)} CPM`],
-          ['Campo E⃗', state.deflectField ? 'Ligado (desvio por carga/massa)' : 'Desligado'],
+          ['Campo E', state.deflectField ? 'Ligado (desvio por carga/massa)' : 'Desligado'],
           ['Interação', 'Arraste Papel, Alumínio e Chumbo para dentro/fora do feixe!'],
         ]);
       }

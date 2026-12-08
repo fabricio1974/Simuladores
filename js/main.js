@@ -138,14 +138,14 @@ const collapsedGroups = new Set((store.get('groups-collapsed') || '').split(',')
 const normText = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 function updateTabCounts() {
-  const labels = {
-    all: `Todos (${SIMS.length})`,
+  const tips = {
+    all: `Todos os ${SIMS.length} simuladores`,
     '1': `1º Ano • Mecânica (${SIMS.filter((s) => s.year === 1).length})`,
     '2': `2º Ano • Termo, Óptica & Ondas (${SIMS.filter((s) => s.year === 2).length})`,
     '3': `3º Ano • Eletro & Moderna (${SIMS.filter((s) => s.year === 3).length})`,
   };
   document.querySelectorAll('.year-tab').forEach((tab) => {
-    if (labels[tab.dataset.year]) tab.textContent = labels[tab.dataset.year];
+    if (tips[tab.dataset.year]) tab.dataset.tip = tips[tab.dataset.year];
   });
 }
 
@@ -205,16 +205,13 @@ function renderSidebar() {
       btn.type = 'button';
       btn.className = `sim-card ${sim.id === activeSimId ? 'active' : ''}`;
       btn.dataset.yearAccent = String(sim.year);
+      btn.title = `${sim.cap} — ${sim.desc}`;
       btn.innerHTML = `
         <span class="card-icon" aria-hidden="true">${meta.icon}</span>
         <span class="card-content">
-          <span class="card-top">
-            <span class="card-year">${sim.yearLabel}</span>
-            ${meta.is3D ? '<span class="tag-3d">3D</span>' : ''}
-          </span>
           <span class="card-title">${sim.title}</span>
-          <span class="card-cap">${sim.cap}</span>
         </span>
+        ${meta.is3D ? '<span class="tag-3d">3D</span>' : ''}
       `;
       btn.onclick = () => selectSim(sim.id);
       inner.appendChild(btn);
@@ -225,15 +222,15 @@ function renderSidebar() {
   }
 }
 
-// Fórmulas ficam dobráveis (<details>) dentro do painel de controles
+// Fórmulas ficam dobráveis (<details>) e recolhidas por padrão para manter a tela limpa
 function foldFormulaBoxes() {
-  const open = store.get('formula-open') !== '0';
+  const open = store.get('formula-open') === '1';
   controlsEl.querySelectorAll('.formula-box').forEach((box) => {
     const d = document.createElement('details');
     d.className = 'fold';
     d.open = open;
     const s = document.createElement('summary');
-    s.innerHTML = '<span class="chev" aria-hidden="true">▾</span> Fórmulas e dicas';
+    s.innerHTML = '<span class="chev" aria-hidden="true">▾</span> Fórmulas';
     box.replaceWith(d);
     d.append(s, box);
     d.addEventListener('toggle', () => store.set('formula-open', d.open ? '1' : '0'));
@@ -258,11 +255,10 @@ function selectSim(id) {
   if (activeCard) activeCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   const meta = SIM_META[sim.id] || { icon: '🔬', is3D: false };
-  badgeEl.textContent = `${meta.icon} ${sim.yearLabel}`;
+  badgeEl.textContent = `${sim.year}º Ano`;
+  badgeEl.title = sim.yearLabel;
   tag3dEl.classList.toggle('hidden', !meta.is3D);
-  hintTextEl.textContent = meta.is3D
-    ? 'Arraste para girar em 3D • Espaço = pausar'
-    : 'Arraste e clique no laboratório • Espaço = pausar';
+  hintTextEl.textContent = meta.is3D ? '3D interativo • arraste para girar' : 'Interativo • arraste no canvas';
   titleEl.textContent = sim.title;
   descEl.textContent = sim.desc;
   actionsEl.innerHTML = '';
@@ -289,7 +285,9 @@ function selectSim(id) {
 /* ---------- Painéis recolhíveis ---------- */
 document.querySelectorAll('[data-collapsible]').forEach((panel) => {
   const btn = panel.querySelector('.panel-toggle');
-  if (store.get(`collapsed-${panel.id}`) === '1') panel.classList.add('collapsed');
+  const saved = store.get(`collapsed-${panel.id}`);
+  const startCollapsed = saved !== null ? saved === '1' : panel.dataset.defaultCollapsed === '1';
+  if (startCollapsed) panel.classList.add('collapsed');
   const sync = () => btn.setAttribute('aria-expanded', String(!panel.classList.contains('collapsed')));
   sync();
   btn.addEventListener('click', () => {
@@ -350,12 +348,21 @@ const HELP = {
       <li>O botão <b>«</b> (ou ☰ no topo) recolhe todo o catálogo.</li>
     </ul>`,
   periodic: () => `
-    <h4>Tabela Periódica</h4>
+    <h4>Tabela Periódica 3D</h4>
     <ul>
-      <li>Passe o mouse (ou toque) em um elemento para ver massa, período, grupo, estado e configuração eletrônica.</li>
-      <li>Use a <b>busca</b> por nome, símbolo ou número atômico.</li>
-      <li>Clique nas <b>categorias</b> da legenda para destacá-las.</li>
-      <li><kbd>Esc</kbd> fecha a tabela.</li>
+      <li><b>Passe o mouse</b> para pré-visualizar e <b>clique</b> em qualquer elemento para focar o átomo em 3D (arraste para girar!).</li>
+      <li>Veja <b>prótons (p⁺)</b>, <b>nêutrons (n⁰)</b>, <b>elétrons (e⁻)</b> e camadas eletrônicas em tempo real.</li>
+      <li>Use <b>Zoom neste átomo</b> para abrir o elemento direto no simulador de Escalas da Matéria.</li>
+    </ul>`,
+  shortcuts: () => `
+    <h4>Atalhos de teclado</h4>
+    <ul>
+      <li><kbd>Espaço</kbd> Pausar / continuar simulação</li>
+      <li><kbd>T</kbd> Abrir / fechar Tabela Periódica 3D</li>
+      <li><kbd>F</kbd> Modo Apresentação (tela limpa)</li>
+      <li><kbd>/</kbd> Buscar simulador</li>
+      <li><kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> Trocar simulador</li>
+      <li><kbd>Esc</kbd> Fechar balões, tabela ou apresentação</li>
     </ul>`,
 };
 
@@ -393,15 +400,23 @@ document.addEventListener('click', (e) => {
 window.addEventListener('resize', hideInfo);
 
 /* ---------- Tabela periódica ---------- */
-const periodic = initPeriodicTable({ openBtn: periodicBtn });
+const periodic = initPeriodicTable({
+  openBtn: periodicBtn,
+  onZoomAtom: (el) => {
+    window.__fisicaLabFocusAtom = el;
+    if (activeSimId !== 'matter-scale') selectSim('matter-scale');
+    else window.dispatchEvent(new CustomEvent('fisicalab:focus-atom', { detail: el }));
+  },
+});
 
 // Theme toggle (Dark Lab <-> Light Projector) persisted in localStorage
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   try { localStorage.setItem('fisicalab-theme', theme); } catch { /* ignore */ }
   const isLight = theme === 'light';
-  themeBtn.querySelector('.tool-icon').textContent = isLight ? '🌙' : '☀️';
-  themeBtn.querySelector('.tool-label').textContent = isLight ? 'Escuro' : 'Projetor';
+  themeBtn.querySelector('.icon-sun')?.classList.toggle('hidden', isLight);
+  themeBtn.querySelector('.icon-moon')?.classList.toggle('hidden', !isLight);
+  themeBtn.dataset.tip = isLight ? 'Voltar ao tema escuro' : 'Tema Projetor (claro)';
   themeBtn.classList.toggle('active', isLight);
 }
 
@@ -413,11 +428,11 @@ themeBtn.addEventListener('click', () => {
   applyTheme(next);
 });
 
-// Presentation Mode (hides sidebar + optional fullscreen)
+// Presentation Mode (hides sidebar + topbar)
 function setPresentationMode(on) {
   document.body.classList.toggle('presentation-mode', on);
   presentBtn.classList.toggle('active', on);
-  presentBtn.querySelector('.tool-label').textContent = on ? 'Sair' : 'Apresentação';
+  presentBtn.dataset.tip = on ? 'Sair da Apresentação (Esc)' : 'Modo Apresentação (F)';
 }
 
 presentBtn.addEventListener('click', () => {
@@ -429,9 +444,10 @@ presentBtn.addEventListener('click', () => {
 shareBtn.addEventListener('click', () => {
   const url = location.href;
   navigator.clipboard?.writeText(url).catch(() => {});
-  const orig = shareBtn.textContent;
-  shareBtn.textContent = '✅ Copiado!';
-  setTimeout(() => { shareBtn.textContent = orig; }, 1500);
+  const orig = shareBtn.dataset.tip;
+  shareBtn.dataset.tip = 'Link copiado!';
+  shareBtn.classList.add('active');
+  setTimeout(() => { shareBtn.dataset.tip = orig; shareBtn.classList.remove('active'); }, 1500);
 });
 
 // Canvas Snapshot PNG download (for classroom slides / exams)
@@ -452,7 +468,9 @@ fullscreenBtn.addEventListener('click', () => {
 });
 
 document.addEventListener('fullscreenchange', () => {
-  fullscreenBtn.textContent = document.fullscreenElement ? '✕ Sair' : '⛶ Tela Cheia';
+  const fs = !!document.fullscreenElement;
+  fullscreenBtn.classList.toggle('active', fs);
+  fullscreenBtn.dataset.tip = fs ? 'Sair da tela cheia' : 'Tela cheia';
 });
 
 window.addEventListener('hashchange', () => {
