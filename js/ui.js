@@ -124,11 +124,75 @@ export function addCheckbox(container, { label, checked, onChange }) {
   return cb;
 }
 
+// Convert common unicode physics formulas into LaTeX when not already explicit LaTeX
+function toLatexString(line) {
+  if (/\\[a-zA-Z]+/.test(line)) return line; // Already explicit LaTeX
+  // Keep explanatory prose lines as plain text if they have long Portuguese words without '='
+  if (!line.includes('=') && !line.includes('≤') && !line.includes('≥') && !line.includes('→')) return null;
+  let s = line
+    .replace(/·/g, ' \\cdot ')
+    .replace(/×/g, ' \\times ')
+    .replace(/−/g, '-')
+    .replace(/≤/g, ' \\le ')
+    .replace(/≥/g, ' \\ge ')
+    .replace(/≠/g, ' \\ne ')
+    .replace(/≈/g, ' \\approx ')
+    .replace(/⇒/g, ' \\Rightarrow ')
+    .replace(/→/g, ' \\to ')
+    .replace(/½/g, '\\tfrac{1}{2}')
+    .replace(/√\(([^)]+)\)/g, '\\sqrt{$1}')
+    .replace(/θ/g, '\\theta ')
+    .replace(/α/g, '\\alpha ')
+    .replace(/β/g, '\\beta ')
+    .replace(/λ/g, '\\lambda ')
+    .replace(/μ/g, '\\mu ')
+    .replace(/π/g, '\\pi ')
+    .replace(/ω/g, '\\omega ')
+    .replace(/Ω/g, '\\Omega ')
+    .replace(/Δ/g, '\\Delta ')
+    .replace(/Σ/g, '\\Sigma ')
+    .replace(/Φ/g, '\\Phi ')
+    .replace(/σ/g, '\\sigma ')
+    .replace(/ρ/g, '\\rho ')
+    .replace(/τ/g, '\\tau ')
+    .replace(/ε/g, '\\varepsilon ')
+    .replace(/κ/g, '\\kappa ')
+    .replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4').replace(/ⁿ/g, '^n')
+    .replace(/₀/g, '_0').replace(/₁/g, '_1').replace(/₂/g, '_2');
+  return s;
+}
+
+export function renderLatexElement(el, tex, fallbackText) {
+  if (typeof window !== 'undefined' && window.katex && tex) {
+    try {
+      window.katex.render(tex, el, { throwOnError: false, displayMode: false });
+      return;
+    } catch { /* fallback below */ }
+  }
+  el.textContent = fallbackText;
+}
+
 export function addFormulaBox(container, lines) {
   const box = document.createElement('div');
   box.className = 'formula-box';
-  box.innerHTML = lines.join('<br>');
+  for (const raw of lines) {
+    const row = document.createElement('div');
+    row.className = 'formula-line';
+    const isExplicitLatex = typeof raw === 'object' && raw !== null && raw.tex;
+    const tex = isExplicitLatex ? raw.tex : toLatexString(String(raw));
+    const fallback = isExplicitLatex ? (raw.text || raw.tex) : String(raw);
+    if (tex) {
+      row.dataset.tex = tex;
+      row.dataset.fallback = fallback;
+      renderLatexElement(row, tex, fallback);
+    } else {
+      row.className = 'formula-note';
+      row.textContent = fallback;
+    }
+    box.appendChild(row);
+  }
   container.appendChild(box);
+  return box;
 }
 
 export function setTelemetry(container, items) {

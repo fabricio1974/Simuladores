@@ -1,95 +1,152 @@
+import { kinematicsSim } from './sims/kinematics.js';
+import { vectorsSim } from './sims/vectors.js';
 import { projectileSim } from './sims/projectile.js';
+import { circularMotionSim } from './sims/circularMotion.js';
 import { inclinedPlaneSim } from './sims/inclinedPlane.js';
 import { energySim } from './sims/energy.js';
+import { collisionsSim } from './sims/collisions.js';
 import { gravity3dSim } from './sims/gravity3d.js';
+import { staticsSim } from './sims/statics.js';
 import { hydrostaticsSim } from './sims/hydrostatics.js';
+import { hydrodynamicsSim } from './sims/hydrodynamics.js';
 import { thermalExpansionSim } from './sims/thermalExpansion.js';
 import { calorimetrySim } from './sims/calorimetry.js';
+import { blackbodyGreenhouseSim } from './sims/blackbodyGreenhouse.js';
 import { gasesSim } from './sims/gases.js';
 import { heatEngineSim } from './sims/heatEngine.js';
+import { entropyMicrostatesSim } from './sims/entropyMicrostates.js';
 import { planeMirrorsSim } from './sims/planeMirrors.js';
 import { opticsSim } from './sims/optics.js';
 import { refractionSim } from './sims/refraction.js';
 import { humanEyeSim } from './sims/humanEye.js';
+import { opticalInstrumentsSim } from './sims/opticalInstruments.js';
 import { mhsSim } from './sims/mhs.js';
 import { wavesSim } from './sims/waves.js';
 import { acousticsSim } from './sims/acoustics.js';
 import { matterScaleSim } from './sims/matterScale.js';
 import { electrostatics3dSim } from './sims/electrostatics3d.js';
 import { electricFieldSim } from './sims/electricField.js';
+import { capacitorsRcSim } from './sims/capacitorsRc.js';
 import { circuitsSim } from './sims/circuits.js';
+import { magneticSources3dSim } from './sims/magneticSources3d.js';
 import { magneticForceSim } from './sims/magneticForce.js';
+import { motorTransformer3dSim } from './sims/motorTransformer3d.js';
 import { inductionSim } from './sims/induction.js';
 import { emWave3dSim } from './sims/emWave3d.js';
 import { relativity3dSim } from './sims/relativity3d.js';
 import { photoelectricSim } from './sims/photoelectric.js';
+import { bohrSpectra3dSim } from './sims/bohrSpectra3d.js';
 import { radioactivity3dSim } from './sims/radioactivity3d.js';
+import { nuclearReactions3dSim } from './sims/nuclearReactions3d.js';
+import { solarSystem3dSim } from './sims/solarSystem3d.js';
+import { stellarEvolution3dSim } from './sims/stellarEvolution3d.js';
+import { blackHole3dSim } from './sims/blackHole3d.js';
+import { cosmologyRedshiftSim } from './sims/cosmologyRedshift.js';
 import { createLayerSystem, bindLayersPanel } from './layers.js';
 import { initPeriodicTable } from './periodic.js';
+import { createChartSystem } from './charts.js';
+import { renderLatexElement } from './ui.js';
 
-// Ordered cleanly by High School Year (1º -> 2º -> 3º)
+// Ordered cleanly by High School Year (1º -> 2º -> 3º -> Astronomia)
 const SIMS = [
+  kinematicsSim,
+  vectorsSim,
   projectileSim,
+  circularMotionSim,
   inclinedPlaneSim,
   energySim,
+  collisionsSim,
   gravity3dSim,
+  staticsSim,
   hydrostaticsSim,
+  hydrodynamicsSim,
   thermalExpansionSim,
   calorimetrySim,
+  blackbodyGreenhouseSim,
   gasesSim,
   heatEngineSim,
+  entropyMicrostatesSim,
   planeMirrorsSim,
   opticsSim,
   refractionSim,
   humanEyeSim,
+  opticalInstrumentsSim,
   mhsSim,
   wavesSim,
   acousticsSim,
   matterScaleSim,
   electrostatics3dSim,
   electricFieldSim,
+  capacitorsRcSim,
   circuitsSim,
+  magneticSources3dSim,
   magneticForceSim,
+  motorTransformer3dSim,
   inductionSim,
   emWave3dSim,
   relativity3dSim,
   photoelectricSim,
+  bohrSpectra3dSim,
   radioactivity3dSim,
+  nuclearReactions3dSim,
+  solarSystem3dSim,
+  stellarEvolution3dSim,
+  blackHole3dSim,
+  cosmologyRedshiftSim,
 ];
 
 const SIM_META = {
-  'projectile':        { icon: '🎯', is3D: false },
-  'inclined-plane':    { icon: '📐', is3D: false },
-  'energy':            { icon: '🎢', is3D: false },
-  'gravity-3d':        { icon: '🪐', is3D: true },
-  'hydrostatics':      { icon: '🌊', is3D: false },
-  'thermal-expansion': { icon: '🌡️', is3D: false },
-  'calorimetry':       { icon: '🧊', is3D: false },
-  'gases':             { icon: '🔥', is3D: false },
-  'heat-engine':       { icon: '⚙️', is3D: false },
-  'plane-mirrors':     { icon: '🪞', is3D: false },
-  'optics':            { icon: '🔍', is3D: false },
-  'refraction':        { icon: '🌈', is3D: false },
-  'human-eye':         { icon: '👁️', is3D: false },
-  'mhs':               { icon: '⏱️', is3D: false },
-  'waves':             { icon: '〰️', is3D: false },
-  'acoustics':         { icon: '🔊', is3D: false },
-  'matter-scale':      { icon: '⚛️', is3D: true },
-  'electrostatics-3d': { icon: '⚡', is3D: true },
-  'electric-field':    { icon: '🧲', is3D: false },
-  'circuits':          { icon: '💡', is3D: false },
-  'magnetic-force':    { icon: '🌌', is3D: true },
-  'induction':         { icon: '🔋', is3D: false },
-  'em-wave-3d':        { icon: '📡', is3D: true },
-  'relativity-3d':     { icon: '🚀', is3D: true },
-  'photoelectric':     { icon: '✨', is3D: false },
-  'radioactivity-3d':  { icon: '☢️', is3D: true },
+  'kinematics':               { icon: '🏎️', is3D: false },
+  'vectors':                  { icon: '🧭', is3D: true },
+  'projectile':               { icon: '🎯', is3D: false },
+  'circular-motion':          { icon: '🎡', is3D: false },
+  'inclined-plane':           { icon: '📐', is3D: false },
+  'energy':                   { icon: '🎢', is3D: false },
+  'collisions':               { icon: '🎱', is3D: false },
+  'gravity-3d':               { icon: '🪐', is3D: true },
+  'statics':                  { icon: '⚖️', is3D: false },
+  'hydrostatics':             { icon: '🌊', is3D: false },
+  'hydrodynamics':            { icon: '💨', is3D: false },
+  'thermal-expansion':        { icon: '🌡️', is3D: false },
+  'calorimetry':              { icon: '🧊', is3D: false },
+  'blackbody-greenhouse':     { icon: '☀️', is3D: false },
+  'gases':                    { icon: '🔥', is3D: false },
+  'heat-engine':              { icon: '⚙️', is3D: false },
+  'entropy-microstates':      { icon: '🎲', is3D: false },
+  'plane-mirrors':            { icon: '🪞', is3D: false },
+  'optics':                   { icon: '🔍', is3D: false },
+  'refraction':               { icon: '🌈', is3D: false },
+  'human-eye':                { icon: '👁️', is3D: false },
+  'optical-instruments':      { icon: '🔬', is3D: false },
+  'mhs':                      { icon: '⏱️', is3D: false },
+  'waves':                    { icon: '〰️', is3D: false },
+  'acoustics':                { icon: '🔊', is3D: false },
+  'matter-scale':             { icon: '⚛️', is3D: true },
+  'electrostatics-3d':        { icon: '⚡', is3D: true },
+  'electric-field':           { icon: '🧲', is3D: false },
+  'capacitors-rc':            { icon: '🪫', is3D: false },
+  'circuits':                 { icon: '💡', is3D: false },
+  'magnetic-sources-3d':      { icon: '🧲', is3D: true },
+  'magnetic-force':           { icon: '🌌', is3D: true },
+  'motor-transformer-3d':     { icon: '⚙️', is3D: true },
+  'induction':                { icon: '🔋', is3D: false },
+  'em-wave-3d':               { icon: '📡', is3D: true },
+  'relativity-3d':            { icon: '🚀', is3D: true },
+  'photoelectric':            { icon: '✨', is3D: false },
+  'bohr-spectra-3d':          { icon: '🌈', is3D: true },
+  'radioactivity-3d':         { icon: '☢️', is3D: true },
+  'nuclear-fission-fusion-3d':{ icon: '💥', is3D: true },
+  'solar-system-3d':          { icon: '🌍', is3D: true },
+  'stellar-evolution-3d':     { icon: '⭐', is3D: true },
+  'black-hole-lensing-3d':    { icon: '🕳️', is3D: true },
+  'cosmology-redshift':       { icon: '🌌', is3D: true },
 };
 
 const YEAR_GROUPS = {
   1: '1º Ano • Mecânica',
   2: '2º Ano • Termo, Óptica & Ondas',
   3: '3º Ano • Eletromagnetismo & Moderna',
+  4: 'Astronomia & Astrofísica',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -120,6 +177,7 @@ const canvas = $('sim-canvas');
 const layerSys = createLayerSystem();
 const ctx = layerSys.wrap(canvas.getContext('2d'));
 const layersUI = bindLayersPanel($('layers-list'), $('layers-badge'), $('btn-layers-reset'), layerSys);
+const chartSys = createChartSystem($('chart-canvas'), $('chart-toolbar'), telemetryEl);
 
 const store = {
   get(k) { try { return localStorage.getItem(`fisicalab-${k}`); } catch { return null; } },
@@ -143,10 +201,13 @@ function updateTabCounts() {
     '1': `1º Ano • Mecânica (${SIMS.filter((s) => s.year === 1).length})`,
     '2': `2º Ano • Termo, Óptica & Ondas (${SIMS.filter((s) => s.year === 2).length})`,
     '3': `3º Ano • Eletro & Moderna (${SIMS.filter((s) => s.year === 3).length})`,
+    '4': `Astronomia & Astrofísica (${SIMS.filter((s) => s.year === 4).length})`,
   };
   document.querySelectorAll('.year-tab').forEach((tab) => {
     if (tips[tab.dataset.year]) tab.dataset.tip = tips[tab.dataset.year];
   });
+  const sbTitle = document.querySelector('.sidebar-title');
+  if (sbTitle) sbTitle.textContent = `Simuladores (${SIMS.length})`;
 }
 
 function getFilteredSims() {
@@ -172,7 +233,7 @@ function renderSidebar() {
   }
 
   const searching = searchQuery.trim().length > 0;
-  for (const year of [1, 2, 3]) {
+  for (const year of [1, 2, 3, 4]) {
     const sims = filtered.filter((s) => s.year === year);
     if (!sims.length) continue;
 
@@ -226,6 +287,7 @@ function renderSidebar() {
 function foldFormulaBoxes() {
   const open = store.get('formula-open') === '1';
   controlsEl.querySelectorAll('.formula-box').forEach((box) => {
+    if (box.closest('details.fold')) return;
     const d = document.createElement('details');
     d.className = 'fold';
     d.open = open;
@@ -235,6 +297,11 @@ function foldFormulaBoxes() {
     d.append(s, box);
     d.addEventListener('toggle', () => store.set('formula-open', d.open ? '1' : '0'));
   });
+}
+
+// Garante que fórmulas inseridas dinamicamente ao trocar de modo também fiquem recolhíveis
+if (typeof MutationObserver !== 'undefined') {
+  new MutationObserver(() => foldFormulaBoxes()).observe(controlsEl, { childList: true, subtree: true });
 }
 
 function selectSim(id) {
@@ -255,7 +322,7 @@ function selectSim(id) {
   if (activeCard) activeCard.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
   const meta = SIM_META[sim.id] || { icon: '🔬', is3D: false };
-  badgeEl.textContent = `${sim.year}º Ano`;
+  badgeEl.textContent = sim.year === 4 ? 'Astronomia' : `${sim.year}º Ano`;
   badgeEl.title = sim.yearLabel;
   tag3dEl.classList.toggle('hidden', !meta.is3D);
   hintTextEl.textContent = meta.is3D ? '3D interativo • arraste para girar' : 'Interativo • arraste no canvas';
@@ -271,6 +338,7 @@ function selectSim(id) {
   controlsEl.classList.add('sim-enter');
 
   layerSys.reset();
+  chartSys.reset();
   try {
     activeInstance = sim.init({ canvas, ctx, controlsEl, actionsEl, telemetryEl });
     foldFormulaBoxes();
@@ -329,6 +397,9 @@ const HELP = {
   telemetry: () => `
     <h4>Telemetria ao vivo</h4>
     <p>Mostra os valores calculados em tempo real a partir do que você está vendo no desenho. Recolha o painel se quiser mais área de tela.</p>`,
+  charts: () => `
+    <h4>Análise Gráfica</h4>
+    <p>Plota automaticamente as grandezas ao vivo com eixos graduados, ou gráficos específicos do simulador (como Energia×Tempo, P×V, x/v/a×t). Clique nos botões acima do gráfico para escolher quais curvas exibir.</p>`,
   layers: () => `
     <h4>Camadas (modo avançado)</h4>
     <p>Cada grupo de cor do simulador vira uma camada:</p>
@@ -340,12 +411,12 @@ const HELP = {
     </ul>
     <p class="muted">Dica: oculte vetores ou rótulos para fazer perguntas aos alunos antes de revelar a resposta.</p>`,
   sidebar: () => `
-    <h4>Catálogo</h4>
+    <h4>Catálogo (${SIMS.length} simuladores)</h4>
     <ul>
-      <li>Os grupos por série são <b>recolhíveis</b> (clique no título do grupo).</li>
-      <li>Busque por tema, capítulo ou lei; <kbd>/</kbd> foca a busca.</li>
+      <li>Organizado por <b>1º, 2º, 3º Ano</b> e <b>🌌 Astronomia & Astrofísica</b> (clique nos grupos para recolher).</li>
+      <li>Busque por tema, capítulo ou lei (ex.: <i>Bernoulli, Bohr, Buraco Negro, Hubble</i>); <kbd>/</kbd> foca a busca.</li>
       <li><kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> troca de simulador.</li>
-      <li>O botão <b>«</b> (ou ☰ no topo) recolhe todo o catálogo.</li>
+      <li>O botão <b>«</b> (ou o ícone de painel no topo) recolhe todo o catálogo.</li>
     </ul>`,
   periodic: () => `
     <h4>Tabela Periódica 3D</h4>
@@ -546,6 +617,7 @@ function loop(now) {
     try {
       activeInstance.update(dt);
       activeInstance.draw();
+      chartSys.tick(dt);
     } catch (err) {
       console.error('Erro no loop do simulador:', activeSimId, err);
       activeInstance = null;
@@ -559,3 +631,11 @@ updateTabCounts();
 renderSidebar();
 selectSim(activeSimId);
 requestAnimationFrame(loop);
+
+// Re-render any LaTeX formulas once deferred KaTeX script finishes loading
+window.addEventListener('load', () => {
+  if (!window.katex) return;
+  document.querySelectorAll('.formula-line[data-tex]').forEach((el) => {
+    renderLatexElement(el, el.dataset.tex, el.dataset.fallback || '');
+  });
+});

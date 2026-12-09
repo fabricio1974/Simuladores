@@ -1,444 +1,238 @@
-import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
-import { drawSphere3D } from '../engine3d.js';
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawArrow } from '../ui.js';
+import { createCamera3D, drawSphere3D } from '../engine3d.js';
 
 export const projectileSim = {
   id: 'projectile',
   year: 1,
-  yearLabel: '1º Ano • Mecânica',
-  cap: 'Cap. 9 — Lançamento Horizontal e Oblíquo',
-  title: 'Lançamento Oblíquo: Mira e Alvo Interativos',
-  desc: 'Arraste a ponta do vetor v₀ para mirar o canhão, arraste a plataforma (h₀) ou o alvo no solo e compare ângulos complementares (ex.: 30° vs 60°)!',
+  yearLabel: '1º Ano • Mecânica 3D',
+  cap: 'Cap. 9 — Lançamento Oblíquo 3D, Planos Cartesianos e Futebol',
+  title: 'Lançamento Oblíquo 3D (XY/YZ/ZX) e Futebol',
+  desc: 'Visualize lançamentos oblíquos em 3D cartesiano com visão livre ou ortogonal (XY, YZ, ZX) e teste cobranças de falta no futebol com barreira, travessão e efeito curva (Magnus)!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
+    const W = canvas.width, H = canvas.height;
+
     const state = {
-      v0: 26,
-      angle: 45,
-      h0: 0,
+      scenario: 'freekick', // 'freekick' | 'cartesian'
+      view: 'free', // 'free' | 'xy' | 'yz' | 'zx'
+      v0: 21, // m/s
+      elevDeg: 26, // elevation angle in XY
+      azimDeg: 6, // lateral aim in XZ
+      spinZ: -3.2, // Magnus lateral acceleration (m/s^2)
       g: 9.8,
-      targetX: 60, // meters
-      showVectors: true,
-      showPreview: true,
-      showTimeMarks: true,
-      timeScale: 1,
       playing: true,
       t: 0,
+      pos: { x: 0, y: 0.2, z: 0 },
+      vel: { x: 0, y: 0, z: 0 },
       trail: [],
-      ghostTrails: [],
-      hitStatus: '',
-      dragging: null, // 'aim' | 'platform' | 'target' | null
-      originX: 68,
-      groundY: canvas.height - 52,
+      status: 'Pronto para chutar!',
     };
 
-    const getFlightStats = (v0 = state.v0, angle = state.angle, h0 = state.h0, g = state.g) => {
-      const rad = (angle * Math.PI) / 180;
-      const vx = v0 * Math.cos(rad);
-      const vy0 = v0 * Math.sin(rad);
-      const disc = Math.max(0, vy0 * vy0 + 2 * g * h0);
-      const tFlight = (vy0 + Math.sqrt(disc)) / g;
-      const maxH = h0 + (vy0 * vy0) / (2 * g);
-      const range = vx * tFlight;
-      return { vx, vy0, tFlight, maxH, range };
-    };
+    const cam = createCamera3D(canvas, { rotX: 0.32, rotY: -0.45, autoSpin: 0, focal: 740 });
 
-    const getScale = () => {
-      const { range, maxH } = getFlightStats();
-      const maxX = Math.max(80, range * 1.12, state.targetX * 1.15);
-      const maxY = Math.max(42, maxH * 1.18, state.h0 + 18);
-      return Math.min((canvas.width - state.originX - 36) / maxX, (state.groundY - 38) / maxY);
-    };
+    function applyViewPreset(v) {
+      state.view = v;
+      cam.velX = 0; cam.velY = 0;
+      if (v === 'free') { cam.rotX = 0.30; cam.rotY = -0.48; }
+      else if (v === 'xy') { cam.rotX = 0; cam.rotY = 0; }
+      else if (v === 'yz') { cam.rotX = 0; cam.rotY = Math.PI / 2; }
+      else if (v === 'zx') { cam.rotX = 1.45; cam.rotY = 0; }
+    }
 
-    const launch = (saveGhost = true) => {
-      if (saveGhost && state.trail.length > 6) {
-        state.ghostTrails.push({ angle: state.angle, pts: [...state.trail] });
-        if (state.ghostTrails.length > 4) state.ghostTrails.shift();
-      }
+    function launch() {
+      const el = (state.elevDeg * Math.PI) / 180;
+      const az = (state.azimDeg * Math.PI) / 180;
       state.t = 0;
-      state.trail = [{ x: 0, y: state.h0 }];
-      state.hitStatus = '';
+      state.pos = { x: 0, y: 0.22, z: 0 };
+      state.vel = {
+        x: state.v0 * Math.cos(el) * Math.cos(az),
+        y: state.v0 * Math.sin(el),
+        z: state.v0 * Math.cos(el) * Math.sin(az),
+      };
+      state.trail = [{ ...state.pos }];
+      state.status = 'Em voo...';
       state.playing = true;
-      pauseBtn.textContent = 'Pausar';
-    };
+      syncPlay();
+    }
 
-    const launchBtn = document.createElement('button');
-    launchBtn.className = 'btn primary';
-    launchBtn.textContent = '🚀 Lançar';
-    launchBtn.onclick = () => launch(true);
+    const btnLaunch = document.createElement('button');
+    btnLaunch.className = 'btn btn-primary';
+    btnLaunch.textContent = '⚽ Lançar / Chutar';
+    btnLaunch.onclick = launch;
 
-    const compBtn = document.createElement('button');
-    compBtn.className = 'btn';
-    compBtn.textContent = '⇄ Complementar (90°−θ)';
-    compBtn.onclick = () => {
-      if (state.trail.length > 6) {
-        state.ghostTrails.push({ angle: state.angle, pts: [...state.trail] });
-        if (state.ghostTrails.length > 4) state.ghostTrails.shift();
-      }
-      state.angle = Math.max(5, Math.min(85, 90 - state.angle));
-      angSlider.setDisplayValue(state.angle);
-      launch(false);
-    };
+    const btnPlay = document.createElement('button');
+    btnPlay.className = 'btn';
+    const syncPlay = () => { btnPlay.textContent = state.playing ? '⏸ Pausar' : '▶ Continuar'; };
+    btnPlay.onclick = () => { state.playing = !state.playing; syncPlay(); };
+    actionsEl.append(btnLaunch, btnPlay);
 
-    const pauseBtn = document.createElement('button');
-    pauseBtn.className = 'btn';
-    pauseBtn.textContent = 'Pausar';
-    pauseBtn.onclick = () => {
-      state.playing = !state.playing;
-      pauseBtn.textContent = state.playing ? 'Pausar' : 'Continuar';
-    };
-
-    const clearBtn = document.createElement('button');
-    clearBtn.className = 'btn';
-    clearBtn.textContent = 'Limpar Rastros';
-    clearBtn.onclick = () => { state.ghostTrails = []; };
-
-    actionsEl.append(launchBtn, compBtn, pauseBtn, clearBtn);
-
-    const v0Slider = addSlider(controlsEl, {
-      label: 'Velocidade inicial (v₀)',
-      min: 5, max: 45, step: 1, value: state.v0, unit: ' m/s',
-      onChange: (v) => { state.v0 = v; launch(false); },
-    });
-    const angSlider = addSlider(controlsEl, {
-      label: 'Ângulo (θ)',
-      min: 0, max: 85, step: 1, value: state.angle, unit: '°',
-      onChange: (v) => { state.angle = v; launch(false); },
-    });
-    const h0Slider = addSlider(controlsEl, {
-      label: 'Altura inicial (h₀)',
-      min: 0, max: 30, step: 1, value: state.h0, unit: ' m',
-      onChange: (v) => { state.h0 = v; launch(false); },
-    });
-    addSlider(controlsEl, {
-      label: 'Gravidade (g)',
-      min: 1.6, max: 20, step: 0.2, value: state.g, unit: ' m/s²',
-      onChange: (v) => { state.g = v; launch(false); },
+    addButtonGroup(controlsEl, {
+      label: 'Câmera / Plano Cartesiano',
+      value: state.view,
+      columns: 4,
+      options: [
+        { value: 'free', label: '🌐 3D' },
+        { value: 'xy', label: 'XY' },
+        { value: 'yz', label: 'YZ' },
+        { value: 'zx', label: 'ZX' },
+      ],
+      onChange: applyViewPreset,
     });
     addButtonGroup(controlsEl, {
-      label: 'Velocidade (Câmera Lenta)',
-      columns: 3,
-      value: '1',
+      label: 'Cenário',
+      value: state.scenario,
+      columns: 2,
       options: [
-        { value: '0.25', label: '0,25×' },
-        { value: '0.5', label: '0,5×' },
-        { value: '1', label: '1× Real' },
+        { value: 'freekick', label: '⚽ Falta (Futebol)' },
+        { value: 'cartesian', label: '📐 Cartesiano 3D' },
       ],
-      onChange: (v) => { state.timeScale = parseFloat(v); },
+      onChange: (v) => { state.scenario = v; launch(); },
     });
-    addCheckbox(controlsEl, {
-      label: 'Mostrar prévia tracejada',
-      checked: state.showPreview,
-      onChange: (v) => { state.showPreview = v; },
-    });
-    addCheckbox(controlsEl, {
-      label: 'Marcas de tempo (Δt = 0,5 s)',
-      checked: state.showTimeMarks,
-      onChange: (v) => { state.showTimeMarks = v; },
-    });
-    addCheckbox(controlsEl, {
-      label: 'Mostrar vetores (vₓ, vᵧ, v)',
-      checked: state.showVectors,
-      onChange: (v) => { state.showVectors = v; },
-    });
+    addSlider(controlsEl, { label: 'Velocidade Inicial (v₀)', min: 10, max: 35, step: 0.5, value: state.v0, unit: ' m/s', onChange: (v) => { state.v0 = v; launch(); } });
+    addSlider(controlsEl, { label: 'Ângulo de Elevação (θ)', min: 5, max: 75, step: 1, value: state.elevDeg, unit: '°', onChange: (v) => { state.elevDeg = v; launch(); } });
+    addSlider(controlsEl, { label: 'Mira Lateral (plano ZX)', min: -20, max: 20, step: 1, value: state.azimDeg, unit: '°', onChange: (v) => { state.azimDeg = v; launch(); } });
+    addSlider(controlsEl, { label: 'Efeito Curva / Magnus (a_z)', min: -6, max: 6, step: 0.2, value: state.spinZ, unit: ' m/s²', onChange: (v) => { state.spinZ = v; launch(); } });
     addFormulaBox(controlsEl, [
-      'x(t) = v₀·cos(θ)·t  (MU)',
-      'y(t) = h₀ + v₀·sen(θ)·t − ½·g·t²  (MUV)',
-      'Arraste a ponta da mira, a plataforma ou o alvo!'
+      { tex: 'x(t) = v_{0x} t \\quad|\\quad y(t) = v_{0y} t - \\tfrac{1}{2} g t^2' },
+      { tex: 'z(t) = v_{0z} t + \\tfrac{1}{2} a_{\\text{Magnus}} t^2' },
+      { tex: 'A = \\frac{v_0^2 \\sin(2\\theta)}{g} \\quad|\\quad H_{\\max} = \\frac{v_{0y}^2}{2g}' },
     ]);
 
-    const getAimHandlePos = (scale) => {
-      const cx = state.originX;
-      const cy = state.groundY - state.h0 * scale;
-      const rad = (state.angle * Math.PI) / 180;
-      const len = 34 + state.v0 * 2.1;
-      return { x: cx + Math.cos(rad) * len, y: cy - Math.sin(rad) * len, cx, cy };
+    launch();
+
+    // Map world meters (x: 0..26, y: 0..12, z: -8..8) to centered 3D coords for engine3d
+    const to3D = (wx, wy, wz) => ({
+      x: (wx - 11.5) * 18,
+      y: -(wy - 2.5) * 18,
+      z: wz * 18,
+    });
+
+    const drawSeg3D = (a, b, col, lw = 1.4, cx, cy) => {
+      const p1 = cam.project(a.x, a.y, a.z, cx, cy, 1);
+      const p2 = cam.project(b.x, b.y, b.z, cx, cy, 1);
+      ctx.strokeStyle = col; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(p1.sx, p1.sy); ctx.lineTo(p2.sx, p2.sy); ctx.stroke();
     };
 
-    const onDown = (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-      const scale = getScale();
-      const aim = getAimHandlePos(scale);
-      const tx = state.originX + state.targetX * scale;
+    return {
+      update(dt) {
+        cam.update(dt, false);
+        if (!state.playing) return;
+        if (state.status !== 'Em voo...') return;
 
-      if (Math.hypot(mx - aim.x, my - aim.y) < 26) {
-        if (state.trail.length > 6) {
-          state.ghostTrails.push({ angle: state.angle, pts: [...state.trail] });
-          if (state.ghostTrails.length > 4) state.ghostTrails.shift();
+        const sub = 4, sdt = dt / sub;
+        for (let i = 0; i < sub; i++) {
+          state.t += sdt;
+          state.vel.y -= state.g * sdt;
+          state.vel.z += state.spinZ * sdt;
+          state.pos.x += state.vel.x * sdt;
+          state.pos.y += state.vel.y * sdt;
+          state.pos.z += state.vel.z * sdt;
+
+          if (state.scenario === 'freekick') {
+            // Wall at x = 9.15 m, height 1.85 m, z in [-1.4, 1.4]
+            if (Math.abs(state.pos.x - 9.15) < 0.25 && state.pos.y < 1.85 && Math.abs(state.pos.z) < 1.5) {
+              state.status = '🧱 Bateu na Barreira!';
+              break;
+            }
+            // Goal line at x = 22 m (width 7.32m -> z in [-3.66, 3.66], height 2.44m)
+            if (state.pos.x >= 22.0) {
+              if (state.pos.y >= 0 && state.pos.y <= 2.44 && Math.abs(state.pos.z) <= 3.66) {
+                state.status = '⚽ GOLAÇO!!';
+              } else {
+                state.status = '❌ Para fora do gol!';
+              }
+              break;
+            }
+          }
+          if (state.pos.y <= 0.1) {
+            state.pos.y = 0.1;
+            state.status = `Solo em x = ${state.pos.x.toFixed(1)} m`;
+            break;
+          }
+          if (state.pos.x > 32) { state.status = 'Fora da área'; break; }
         }
-        state.dragging = 'aim';
-        state.playing = false;
-      } else if (Math.hypot(mx - tx, my - state.groundY) < 28) {
-        state.dragging = 'target';
-      } else if (Math.abs(mx - state.originX) < 28 && my >= aim.cy - 22 && my <= state.groundY + 12) {
-        if (state.trail.length > 6) {
-          state.ghostTrails.push({ angle: state.angle, pts: [...state.trail] });
-          if (state.ghostTrails.length > 4) state.ghostTrails.shift();
+        state.trail.push({ ...state.pos });
+        if (state.trail.length > 260) state.trail.shift();
+      },
+      draw() {
+        ctx.clearRect(0, 0, W, H);
+        const cx = W * 0.5, cy = H * 0.54;
+
+        // Ground Cartesian grid (XZ plane, y = 0)
+        for (let x = 0; x <= 24; x += 4) {
+          drawSeg3D(to3D(x, 0, -6), to3D(x, 0, 6), state.scenario === 'freekick' ? 'rgba(34, 197, 94, 0.22)' : 'rgba(148, 163, 184, 0.18)', 1, cx, cy);
         }
-        state.dragging = 'platform';
-        state.playing = false;
-      }
+        for (let z = -6; z <= 6; z += 2) {
+          drawSeg3D(to3D(0, 0, z), to3D(24, 0, z), state.scenario === 'freekick' ? 'rgba(34, 197, 94, 0.22)' : 'rgba(148, 163, 184, 0.18)', 1, cx, cy);
+        }
+
+        // Cartesian X, Y, Z Axes at origin
+        const o0 = cam.project(...Object.values(to3D(0, 0, 0)), cx, cy, 1);
+        const pxX = cam.project(...Object.values(to3D(6, 0, 0)), cx, cy, 1);
+        const pxY = cam.project(...Object.values(to3D(0, 6, 0)), cx, cy, 1);
+        const pxZ = cam.project(...Object.values(to3D(0, 0, 5)), cx, cy, 1);
+        drawArrow(ctx, o0.sx, o0.sy, pxX.sx, pxX.sy, '#f87171', 2.4);
+        drawArrow(ctx, o0.sx, o0.sy, pxY.sx, pxY.sy, '#4ade80', 2.4);
+        drawArrow(ctx, o0.sx, o0.sy, pxZ.sx, pxZ.sy, '#60a5fa', 2.4);
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.fillStyle = '#f87171'; ctx.fillText('+X (m)', pxX.sx + 6, pxX.sy);
+        ctx.fillStyle = '#4ade80'; ctx.fillText('+Y (m)', pxY.sx + 6, pxY.sy);
+        ctx.fillStyle = '#60a5fa'; ctx.fillText('+Z (m)', pxZ.sx + 6, pxZ.sy);
+
+        // Soccer Goal & Wall (in freekick mode)
+        if (state.scenario === 'freekick') {
+          // Goal posts at x = 22m, z = ±3.66m, h = 2.44m
+          drawSeg3D(to3D(22, 0, -3.66), to3D(22, 2.44, -3.66), '#f8fafc', 3.5, cx, cy);
+          drawSeg3D(to3D(22, 0, 3.66), to3D(22, 2.44, 3.66), '#f8fafc', 3.5, cx, cy);
+          drawSeg3D(to3D(22, 2.44, -3.66), to3D(22, 2.44, 3.66), '#f8fafc', 3.5, cx, cy);
+          // Wall at x = 9.15m (4 defenders)
+          for (let z = -1.2; z <= 1.25; z += 0.8) {
+            drawSeg3D(to3D(9.15, 0, z), to3D(9.15, 1.85, z), '#f59e0b', 6, cx, cy);
+          }
+        }
+
+        // Ground shadow projection (ZX shadow!)
+        if (state.trail.length > 1) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+          ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          state.trail.forEach((pt, i) => {
+            const p = cam.project(...Object.values(to3D(pt.x, 0, pt.z)), cx, cy, 1);
+            if (i === 0) ctx.moveTo(p.sx, p.sy); else ctx.lineTo(p.sx, p.sy);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Actual 3D Trajectory
+          ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          state.trail.forEach((pt, i) => {
+            const p = cam.project(...Object.values(to3D(pt.x, pt.y, pt.z)), cx, cy, 1);
+            if (i === 0) ctx.moveTo(p.sx, p.sy); else ctx.lineTo(p.sx, p.sy);
+          });
+          ctx.stroke();
+        }
+
+        // Ball
+        const bp = cam.project(...Object.values(to3D(state.pos.x, state.pos.y, state.pos.z)), cx, cy, 1);
+        drawSphere3D(ctx, bp.sx, bp.sy, 8 * bp.scale, '#ffffff', state.scenario === 'freekick' ? '#e2e8f0' : '#38bdf8', '#1e293b');
+
+        ctx.fillStyle = state.status.includes('GOLAÇO') ? '#34d399' : '#e2e8f0';
+        ctx.font = 'bold 14px Space Grotesk, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(state.status, W * 0.5, 30);
+
+        const maxY = state.trail.reduce((m, p) => Math.max(m, p.y), 0);
+        setTelemetry(telemetryEl, [
+          ['Posição (x, y, z)', `(${state.pos.x.toFixed(1)}, ${state.pos.y.toFixed(1)}, ${state.pos.z.toFixed(1)}) m`],
+          ['Altura Máx. y', `${maxY.toFixed(2)} m`],
+          ['Tempo de Voo t', `${state.t.toFixed(2)} s`],
+          ['Resultado', state.status],
+        ]);
+      },
+      destroy() {
+        cam.destroy();
+      },
     };
-
-    const onMove = (e) => {
-      if (!state.dragging) return;
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-      const scale = getScale();
-
-      if (state.dragging === 'aim') {
-        const cy = state.groundY - state.h0 * scale;
-        const dx = Math.max(8, mx - state.originX);
-        const dy = Math.max(0, cy - my);
-        const deg = Math.round(Math.max(0, Math.min(85, (Math.atan2(dy, dx) * 180) / Math.PI)));
-        const spd = Math.round(Math.max(5, Math.min(45, (Math.hypot(dx, dy) - 34) / 2.1)));
-        state.angle = deg;
-        state.v0 = spd;
-        angSlider.setDisplayValue(deg);
-        v0Slider.setDisplayValue(spd);
-        state.t = 0;
-        state.trail = [{ x: 0, y: state.h0 }];
-      } else if (state.dragging === 'platform') {
-        const hNew = Math.round(Math.max(0, Math.min(30, (state.groundY - my) / scale)));
-        state.h0 = hNew;
-        h0Slider.setDisplayValue(hNew);
-        state.t = 0;
-        state.trail = [{ x: 0, y: state.h0 }];
-      } else if (state.dragging === 'target') {
-        state.targetX = Math.round(Math.max(10, Math.min(220, (mx - state.originX) / scale)));
-      }
-    };
-
-    const onUp = () => {
-      if (state.dragging === 'aim' || state.dragging === 'platform') {
-        state.dragging = null;
-        launch(true);
-      } else {
-        state.dragging = null;
-      }
-    };
-
-    canvas.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-
-    function update(dt) {
-      const { vx, vy0, tFlight, maxH, range } = getFlightStats();
-
-      if (state.playing) {
-        const nextT = state.t + dt * state.timeScale;
-        if (nextT >= tFlight) {
-          state.t = tFlight;
-          state.playing = false;
-          pauseBtn.textContent = 'Continuar';
-          const err = range - state.targetX;
-          state.hitStatus = Math.abs(err) <= 2.5 ? '🎯 ALVO ATINGIDO!' : `Erro: ${err > 0 ? '+' : ''}${err.toFixed(1)} m`;
-        } else {
-          state.t = nextT;
-        }
-        const x = vx * state.t;
-        const y = Math.max(0, state.h0 + vy0 * state.t - 0.5 * state.g * state.t * state.t);
-        state.trail.push({ x, y });
-        if (state.trail.length > 600) state.trail.shift();
-      }
-
-      const x = vx * state.t;
-      const y = Math.max(0, state.h0 + vy0 * state.t - 0.5 * state.g * state.t * state.t);
-      const vy = vy0 - state.g * state.t;
-      const v = Math.hypot(vx, vy);
-
-      setTelemetry(telemetryEl, [
-        ['t', `${state.t.toFixed(2)} s`],
-        ['x / y', `${x.toFixed(1)}m / ${y.toFixed(1)}m`],
-        ['v', `${v.toFixed(1)} m/s`],
-        ['H máx', `${maxH.toFixed(1)} m`],
-        ['Alcance', `${range.toFixed(1)} m`],
-        ['Alvo', `${state.targetX} m ${state.hitStatus ? '• ' + state.hitStatus : ''}`],
-      ]);
-    }
-
-    function draw() {
-      const w = canvas.width, h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      drawGrid(ctx, w, h, 40);
-      const scale = getScale();
-      const { vx, vy0, tFlight } = getFlightStats();
-
-      // Ground & auto-scaled meter ruler
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(0, state.groundY, w, h - state.groundY);
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, state.groundY);
-      ctx.lineTo(w, state.groundY);
-      ctx.stroke();
-
-      const meterStep = scale < 3.5 ? 25 : scale < 6.5 ? 10 : 5;
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '11px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      for (let m = 0; state.originX + m * scale < w - 16; m += meterStep) {
-        const gx = state.originX + m * scale;
-        ctx.strokeStyle = 'rgba(148,163,184,0.35)';
-        ctx.beginPath();
-        ctx.moveTo(gx, state.groundY);
-        ctx.lineTo(gx, state.groundY + 7);
-        ctx.stroke();
-        ctx.fillText(`${m}m`, gx, state.groundY + 20);
-      }
-
-      // Draggable Launch Platform
-      const cannonY = state.groundY - state.h0 * scale;
-      if (state.h0 > 0) {
-        ctx.fillStyle = '#334155';
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 1.5;
-        ctx.fillRect(state.originX - 24, cannonY, 44, state.h0 * scale);
-        ctx.strokeRect(state.originX - 24, cannonY, 44, state.h0 * scale);
-      }
-
-      // Draggable Target on ground
-      const tx = state.originX + state.targetX * scale;
-      const isHit = state.hitStatus.includes('ATINGIDO');
-      ctx.fillStyle = isHit ? '#34d399' : '#ef4444';
-      ctx.beginPath();
-      ctx.ellipse(tx, state.groundY, 18, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.ellipse(tx, state.groundY, 10, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = isHit ? '#34d399' : '#fca5a5';
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.fillText(isHit ? '🎯 ACERTOU!' : `Alvo (${state.targetX}m)`, tx, state.groundY + 35);
-
-      // Dashed parabola preview (toggleable for aiming challenge!)
-      if (state.showPreview) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-        ctx.setLineDash([5, 6]);
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let k = 0; k <= 40; k++) {
-          const tt = (k / 40) * tFlight;
-          const px = state.originX + vx * tt * scale;
-          const py = state.groundY - Math.max(0, state.h0 + vy0 * tt - 0.5 * state.g * tt * tt) * scale;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Ghost trails from previous launches (comparing 30° vs 60°!)
-      state.ghostTrails.forEach((gt, gIdx) => {
-        ctx.save();
-        ctx.strokeStyle = `rgba(129, 140, 248, ${0.28 + gIdx * 0.1})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        gt.pts.forEach((p, idx) => {
-          const px = state.originX + p.x * scale;
-          const py = state.groundY - p.y * scale;
-          if (idx === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-        const peak = gt.pts[Math.floor(gt.pts.length / 2)];
-        if (peak) {
-          ctx.fillStyle = 'rgba(165, 180, 252, 0.78)';
-          ctx.font = '11px JetBrains Mono, monospace';
-          ctx.fillText(`${gt.angle}°`, state.originX + peak.x * scale, state.groundY - peak.y * scale - 6);
-        }
-        ctx.restore();
-      });
-
-      // Active Trail
-      if (state.trail.length > 1) {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        state.trail.forEach((p, idx) => {
-          const px = state.originX + p.x * scale;
-          const py = state.groundY - p.y * scale;
-          if (idx === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-      }
-
-      // Stroboscopic time markers every 0.5s (shows constant Δx in MU and growing Δy in MUV!)
-      if (state.showTimeMarks && state.t >= 0.5) {
-        ctx.save();
-        ctx.font = '11px JetBrains Mono, monospace';
-        ctx.textAlign = 'center';
-        for (let tm = 0.5; tm <= state.t + 1e-6; tm += 0.5) {
-          const mx = state.originX + vx * tm * scale;
-          const my = state.groundY - Math.max(0, state.h0 + vy0 * tm - 0.5 * state.g * tm * tm) * scale;
-          ctx.fillStyle = '#e0f2fe';
-          ctx.strokeStyle = '#0284c7';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(mx, my, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#bae6fd';
-          ctx.fillText(`${tm.toFixed(1)}s`, mx, my - 9);
-        }
-        ctx.restore();
-      }
-
-      // Cannon barrel + draggable aim vector handle
-      const aim = getAimHandlePos(scale);
-      ctx.save();
-      ctx.translate(aim.cx, aim.cy);
-      ctx.rotate(-(state.angle * Math.PI) / 180);
-      ctx.fillStyle = '#475569';
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(-8, -7, 34, 14, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      drawSphere3D(ctx, aim.cx, aim.cy, 8, '#cbd5e1', '#64748b', '#1e293b', '');
-
-      drawArrow(ctx, aim.cx, aim.cy, aim.x, aim.y, 'rgba(251, 191, 36, 0.7)', 2.2);
-      drawHandle(ctx, aim.x, aim.y, state.dragging === 'aim', '#fbbf24', 8);
-
-      // Projectile
-      const x = vx * state.t;
-      const y = Math.max(0, state.h0 + vy0 * state.t - 0.5 * state.g * state.t * state.t);
-      const vy = vy0 - state.g * state.t;
-      const px = state.originX + x * scale;
-      const py = state.groundY - y * scale;
-
-      drawSphere3D(ctx, px, py, 9, '#fef08a', '#fbbf24', '#92400e', '');
-
-      if (state.showVectors) {
-        const vScale = 2.0;
-        drawArrow(ctx, px, py, px + vx * vScale, py, '#34d399', 2);
-        drawArrow(ctx, px, py, px, py - vy * vScale, '#f87171', 2);
-        drawArrow(ctx, px, py, px + vx * vScale, py - vy * vScale, '#38bdf8', 2.4);
-
-        ctx.fillStyle = 'rgba(18, 25, 48, 0.85)';
-        ctx.fillRect(14, 14, 152, 68);
-        ctx.strokeStyle = '#26335c';
-        ctx.strokeRect(14, 14, 152, 68);
-        ctx.font = '11px JetBrains Mono, monospace';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#34d399'; ctx.fillText('→ vₓ (constante)', 22, 33);
-        ctx.fillStyle = '#f87171'; ctx.fillText('→ vᵧ (varia c/ g)', 22, 51);
-        ctx.fillStyle = '#38bdf8'; ctx.fillText('→ v resultante', 22, 69);
-      }
-    }
-
-    function destroy() {
-      canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    }
-
-    return { update, draw, destroy };
   },
 };

@@ -1,486 +1,281 @@
-import { addSlider, addSelect, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid, drawHandle } from '../ui.js';
-
-const FLUIDS = {
-  water: { name: 'Água (1.000 kg/m³)', rho: 1000, col: 'rgba(14, 165, 233, 0.34)', top: '#38bdf8' },
-  oil:   { name: 'Óleo (800 kg/m³)', rho: 800, col: 'rgba(234, 179, 8, 0.30)', top: '#facc15' },
-  salt:  { name: 'Água Salgada (1.030 kg/m³)', rho: 1030, col: 'rgba(6, 182, 212, 0.38)', top: '#22d3ee' },
-  merc:  { name: 'Mercúrio (13.600 kg/m³)', rho: 13600, col: 'rgba(148, 163, 184, 0.52)', top: '#cbd5e1' },
-};
-
-const BLOCKS = {
-  wood: { name: 'Madeira (600 kg/m³)', rho: 600, col: '#b45309', stroke: '#f59e0b' },
-  ice:  { name: 'Gelo (920 kg/m³)', rho: 920, col: '#bae6fd', stroke: '#e0f2fe' },
-  alum: { name: 'Alumínio (2.700 kg/m³)', rho: 2700, col: '#94a3b8', stroke: '#e2e8f0' },
-  iron: { name: 'Ferro (7.800 kg/m³)', rho: 7800, col: '#475569', stroke: '#94a3b8' },
-  gold: { name: 'Ouro (19.300 kg/m³)', rho: 19300, col: '#eab308', stroke: '#fef08a' },
-};
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
 
 export const hydrostaticsSim = {
   id: 'hydrostatics',
   year: 1,
   yearLabel: '1º Ano • Hidrostática',
-  cap: 'Cap. 20 — Hidrostática (Stevin, Pascal e Arquimedes)',
-  title: 'Hidrostática: Empuxo, Stevin e Prensa de Pascal',
-  desc: 'Mergulhe o bloco no tanque com o mouse para ver o Empuxo, o nível da água subir e o Peso Aparente; arraste o manômetro (Stevin) ou acione o êmbolo da Prensa de Pascal!',
+  cap: 'Cap. 20 — Vasos Comunicantes, Stevin (Furos), Empuxo e Pascal',
+  title: 'Hidrostática: Vasos Comunicantes, 3 Furos, Empuxo e Pascal',
+  desc: 'Explore Vasos Comunicantes (Tubo em U com líquidos imiscíveis), Pressão por Profundidade (3 furos no recipiente), Empuxo de Arquimedes e Prensa Hidráulica de Pascal.',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
+    const W = canvas.width, H = canvas.height;
+
     const state = {
-      mode: 'buoyancy', // 'buoyancy' | 'pascal'
-      fluidKey: 'water',
-      blockKey: 'ice',
-      volL: 4.0, // liters (1..10 L -> 0.001..0.010 m^3)
-      g: 9.8,
-      blockY: 165, // center Y
-      blockVy: 0,
-      blockX: 340,
-      gauge: { x: 545, y: 315 },
-      // Mode B: Pascal Press
-      areaRatio: 6, // A2 / A1 (2..12)
-      carMass: 1200, // kg
-      piston1Push: 0.25, // 0..1 normalized downward push
-      showVisualGuides: true,
-      dragging: null, // 'block' | 'gauge' | 'piston1' | null
+      mode: 'utube', // 'utube' | 'holes' | 'buoyancy' | 'pascal'
+      // U-Tube (Vasos Comunicantes)
+      rho1: 1000, // Water (kg/m3)
+      rho2: 800,  // Oil (kg/m3)
+      h2Cm: 20,   // Height of liquid 2 column (cm)
+      // 3-Hole Tank
+      tankWater: 90, // % full
+      tankRho: 1000,
+      // Buoyancy
+      objRho: 650,
+      liqRho: 1000,
+      objVol: 0.02, // m3
+      // Pascal
+      f1: 50, r1: 4, r2: 14,
     };
 
-    const tank = { x: 150, y: 150, w: 480, h: 295 };
-    const baseWaterY = 235;
-
-    const dropBtn = document.createElement('button');
-    dropBtn.className = 'btn primary';
-    dropBtn.textContent = '↻ Soltar Bloco Acima';
-    dropBtn.onclick = () => {
-      state.mode = 'buoyancy';
-      modeGrp.setActive('buoyancy');
-      state.blockY = 120;
-      state.blockVy = 0;
-    };
-    actionsEl.appendChild(dropBtn);
-
-    const modeGrp = addButtonGroup(controlsEl, {
+    const dynWrap = document.createElement('div');
+    addButtonGroup(controlsEl, {
       label: 'Experimento de Hidrostática',
-      columns: 2,
       value: state.mode,
+      columns: 2,
       options: [
-        { value: 'buoyancy', label: 'Empuxo & Stevin' },
-        { value: 'pascal', label: 'Prensa de Pascal' },
+        { value: 'utube', label: '🧪 Vasos Comunicantes' },
+        { value: 'holes', label: '💧 Pressão (3 Furos)' },
+        { value: 'buoyancy', label: '⛵ Empuxo' },
+        { value: 'pascal', label: '⚙️ Prensa Pascal' },
       ],
-      onChange: (v) => { state.mode = v; },
+      onChange: (v) => { state.mode = v; buildControls(); },
     });
+    controlsEl.appendChild(dynWrap);
 
-    addSelect(controlsEl, {
-      label: 'Fluido do Tanque',
-      value: state.fluidKey,
-      options: Object.entries(FLUIDS).map(([k, f]) => ({ value: k, label: f.name })),
-      onChange: (k) => { state.fluidKey = k; },
-    });
-
-    addSelect(controlsEl, {
-      label: 'Material do Bloco',
-      value: state.blockKey,
-      options: Object.entries(BLOCKS).map(([k, b]) => ({ value: k, label: b.name })),
-      onChange: (k) => { state.blockKey = k; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Volume do Bloco (V)',
-      min: 1, max: 10, step: 0.5, value: state.volL, unit: ' L',
-      onChange: (v) => { state.volL = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Razão de Áreas Pascal (A₂/A₁)',
-      min: 2, max: 12, step: 1, value: state.areaRatio, unit: '×',
-      onChange: (v) => { state.areaRatio = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Carga no Êmbolo 2 (m₂)',
-      min: 200, max: 2000, step: 100, value: state.carMass, unit: ' kg',
-      onChange: (v) => { state.carMass = v; },
-    });
-
-    addCheckbox(controlsEl, {
-      label: 'Escala (m) e hachura V_sub',
-      checked: state.showVisualGuides,
-      onChange: (v) => { state.showVisualGuides = v; },
-    });
-
-    addFormulaBox(controlsEl, [
-      'Arquimedes: E = ρ_f · V_sub · g',
-      'Stevin: P = P_atm + ρ_f · g · h',
-      'Pascal: F₁ / A₁ = F₂ / A₂   |   A₁·d₁ = A₂·d₂'
-    ]);
-
-    const getBlockSize = () => 48 + Math.cbrt(state.volL) * 18;
-
-    const computeBuoyancy = () => {
-      const fl = FLUIDS[state.fluidKey];
-      const bl = BLOCKS[state.blockKey];
-      const sz = getBlockSize();
-      const volM3 = state.volL / 1000;
-      const mass = bl.rho * volM3;
-      const weight = mass * state.g;
-
-      // Iterative exact water level rise as block submerges
-      let waterY = baseWaterY;
-      let subFrac = 0;
-      for (let it = 0; it < 3; it++) {
-        const bTop = state.blockY - sz / 2;
-        const bBot = state.blockY + sz / 2;
-        subFrac = Math.max(0, Math.min(1, (bBot - waterY) / sz));
-        const risePx = subFrac * state.volL * 3.8;
-        waterY = baseWaterY - risePx;
-      }
-      const vSub = volM3 * subFrac;
-      const empuxo = fl.rho * vSub * state.g;
-      const pAparente = Math.max(0, weight - empuxo);
-      return { fl, bl, sz, mass, weight, empuxo, pAparente, subFrac, waterY };
-    };
-
-    const onDown = (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-
-      if (state.mode === 'buoyancy') {
-        if (Math.hypot(mx - state.gauge.x, my - state.gauge.y) < 26) {
-          state.dragging = 'gauge';
-          return;
-        }
-        const sz = getBlockSize();
-        if (Math.abs(mx - state.blockX) < sz / 2 + 12 && Math.abs(my - state.blockY) < sz / 2 + 12) {
-          state.dragging = 'block';
-          state.blockVy = 0;
-        }
-      } else {
-        const p1Y = 160 + state.piston1Push * 135;
-        if (mx >= 165 && mx <= 265 && Math.abs(my - p1Y) < 42) {
-          state.dragging = 'piston1';
-        }
-      }
-    };
-
-    const onMove = (e) => {
-      if (!state.dragging) return;
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-
-      if (state.dragging === 'block') {
-        const sz = getBlockSize();
-        state.blockX = Math.max(tank.x + sz / 2 + 10, Math.min(tank.x + tank.w - sz / 2 - 10, mx));
-        state.blockY = Math.max(60, Math.min(tank.y + tank.h - sz / 2 - 4, my));
-        state.blockVy = 0;
-      } else if (state.dragging === 'gauge') {
-        state.gauge.x = Math.max(tank.x + 18, Math.min(tank.x + tank.w - 18, mx));
-        state.gauge.y = Math.max(tank.y + 10, Math.min(tank.y + tank.h - 16, my));
-      } else if (state.dragging === 'piston1') {
-        state.piston1Push = Math.max(0, Math.min(1, (my - 160) / 135));
-      }
-    };
-    const onUp = () => { state.dragging = null; };
-
-    canvas.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-
-    function update(dt) {
-      if (state.mode === 'buoyancy') {
-        if (state.dragging !== 'block') {
-          // 6-substep vertical integrator with fluid drag (stable even for Wood in Mercury!)
-          const sub = 6;
-          const hDt = dt / sub;
-          for (let i = 0; i < sub; i++) {
-            const b = computeBuoyancy();
-            const fNet = b.weight - b.empuxo;
-            const drag = (0.35 + b.subFrac * 6.5) * state.blockVy;
-            const acc = Math.max(-1800, Math.min(1800, (fNet / Math.max(0.1, b.mass)) * 24)) - drag;
-            state.blockVy += acc * hDt;
-            state.blockY += state.blockVy * hDt;
-
-            const floorY = tank.y + tank.h - b.sz / 2 - 4;
-            if (state.blockY > floorY) {
-              state.blockY = floorY;
-              if (state.blockVy > 0) state.blockVy *= -0.15;
-            }
-            if (state.blockY < 60) { state.blockY = 60; state.blockVy = 0; }
-          }
-        }
-        const b = computeBuoyancy();
-
-        // Stevin pressure at gauge depth (50 px = 1 meter depth)
-        const depthM = Math.max(0, (state.gauge.y - b.waterY) / 50);
-        const pKPa = 101.3 + (b.fl.rho * state.g * depthM) / 1000;
-
-        setTelemetry(telemetryEl, [
-          ['ρ_bloco / ρ_fluido', `${b.bl.rho} / ${b.fl.rho} kg/m³`],
-          ['Submerso', `${(b.subFrac * 100).toFixed(0)}%`],
-          ['Peso (P) / Empuxo (E)', `${b.weight.toFixed(1)}N / ${b.empuxo.toFixed(1)}N`],
-          ['Peso Aparente', `${b.pAparente.toFixed(1)} N`],
-          ['Stevin (h=' + depthM.toFixed(2) + 'm)', `${pKPa.toFixed(1)} kPa (${(pKPa / 101.3).toFixed(2)} atm)`],
+    function buildControls() {
+      dynWrap.innerHTML = '';
+      if (state.mode === 'utube') {
+        addButtonGroup(dynWrap, {
+          label: 'Par de Líquidos Imiscíveis',
+          value: '',
+          columns: 3,
+          options: [
+            { value: 'oil', label: 'Água + Óleo' },
+            { value: 'alc', label: 'Água + Álcool' },
+            { value: 'hg', label: 'Mercúrio + Água' },
+          ],
+          onChange: (p) => {
+            if (p === 'oil') { state.rho1 = 1000; state.rho2 = 800; }
+            else if (p === 'alc') { state.rho1 = 1000; state.rho2 = 790; }
+            else { state.rho1 = 13600; state.rho2 = 1000; }
+            buildControls();
+          },
+        });
+        addSlider(dynWrap, { label: 'Densidade Líquido 1 (azul)', min: 800, max: 13600, step: 100, value: state.rho1, unit: ' kg/m³', onChange: (v) => { state.rho1 = v; } });
+        addSlider(dynWrap, { label: 'Densidade Líquido 2 (amarelo)', min: 600, max: 2000, step: 20, value: state.rho2, unit: ' kg/m³', onChange: (v) => { state.rho2 = v; } });
+        addSlider(dynWrap, { label: 'Coluna Líquido 2 (h₂)', min: 8, max: 30, step: 1, value: state.h2Cm, unit: ' cm', onChange: (v) => { state.h2Cm = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: 'P_A = P_B \\Rightarrow d_1 \\cdot h_1 = d_2 \\cdot h_2' },
+          { tex: 'h_1 = \\frac{d_2}{d_1} \\cdot h_2' },
+        ]);
+      } else if (state.mode === 'holes') {
+        addSlider(dynWrap, { label: 'Nível do Líquido', min: 45, max: 100, step: 5, value: state.tankWater, unit: '%', onChange: (v) => { state.tankWater = v; } });
+        addSlider(dynWrap, { label: 'Densidade (d)', min: 700, max: 1400, step: 50, value: state.tankRho, unit: ' kg/m³', onChange: (v) => { state.tankRho = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: 'P = P_{\\text{atm}} + d \\cdot g \\cdot h \\quad \\text{(Lei de Stevin)}' },
+          { tex: 'v_{\\text{jato}} = \\sqrt{2 g h}' },
+          'Quanto maior a profundidade h, maior a pressão e mais longe o jato alcança!',
+        ]);
+      } else if (state.mode === 'buoyancy') {
+        addSlider(dynWrap, { label: 'Densidade do Bloco', min: 200, max: 2500, step: 50, value: state.objRho, unit: ' kg/m³', onChange: (v) => { state.objRho = v; } });
+        addSlider(dynWrap, { label: 'Densidade do Líquido', min: 700, max: 1500, step: 50, value: state.liqRho, unit: ' kg/m³', onChange: (v) => { state.liqRho = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: 'E = d_{\\text{liq}} \\cdot V_{\\text{sub}} \\cdot g' },
+          { tex: '\\text{Flutua se } d_{\\text{obj}} < d_{\\text{liq}} \\quad (f_{\\text{sub}} = d_{\\text{obj}}/d_{\\text{liq}})' },
         ]);
       } else {
-        const F2 = state.carMass * state.g;
-        const F1 = F2 / state.areaRatio;
-        const d1 = state.piston1Push * 1.2; // meters
-        const d2 = d1 / state.areaRatio;
-        const deltaPKPa = (F1 / 0.05) / 1000; // assuming A1 = 0.05 m^2
-        setTelemetry(telemetryEl, [
-          ['Razão A₂/A₁', `${state.areaRatio}×`],
-          ['Força F₁ (aplicada)', `${F1.toFixed(0)} N`],
-          ['Força F₂ (erguida)', `${F2.toFixed(0)} N`],
-          ['Desloc. d₁ / d₂', `${(d1 * 100).toFixed(0)}cm / ${(d2 * 100).toFixed(1)}cm`],
-          ['ΔP uniforme', `${deltaPKPa.toFixed(1)} kPa`],
+        addSlider(dynWrap, { label: 'Força F₁ (êmbolo menor)', min: 10, max: 200, step: 10, value: state.f1, unit: ' N', onChange: (v) => { state.f1 = v; } });
+        addSlider(dynWrap, { label: 'Raio menor (r₁)', min: 2, max: 8, step: 1, value: state.r1, unit: ' cm', onChange: (v) => { state.r1 = v; } });
+        addSlider(dynWrap, { label: 'Raio maior (r₂)', min: 8, max: 24, step: 1, value: state.r2, unit: ' cm', onChange: (v) => { state.r2 = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: '\\frac{F_1}{A_1} = \\frac{F_2}{A_2} \\Rightarrow F_2 = F_1 \\left(\\frac{r_2}{r_1}\\right)^2' },
         ]);
       }
     }
+    buildControls();
 
-    function drawBuoyancy(w, h) {
-      const b = computeBuoyancy();
+    return {
+      update() {},
+      draw() {
+        ctx.clearRect(0, 0, W, H);
+        drawGrid(ctx, W, H, 38);
 
-      // Fluid fill inside tank
-      ctx.fillStyle = b.fl.col;
-      ctx.fillRect(tank.x, b.waterY, tank.w, tank.y + tank.h - b.waterY);
-      ctx.strokeStyle = b.fl.top;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(tank.x, b.waterY); ctx.lineTo(tank.x + tank.w, b.waterY);
-      ctx.stroke();
+        if (state.mode === 'utube') {
+          // Communicating Vessels (U-Tube with immiscible liquids — matching reference!)
+          const h1Cm = Math.min(34, (state.rho2 / state.rho1) * state.h2Cm);
+          const pxPerCm = 8.2;
+          const baseY = H - 72;
+          const zeroY = baseY - 68; // interface level y = 0
+          const leftX = W * 0.34, rightX = W * 0.66, tubeW = 36;
 
-      // Original water level marker (dashed) to show displaced volume rise!
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(tank.x - 16, baseWaterY); ctx.lineTo(tank.x + 28, baseWaterY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '10px JetBrains Mono, monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText('Nível 0', tank.x - 20, baseWaterY + 3);
-
-      // Tank glass walls
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(tank.x, tank.y - 10);
-      ctx.lineTo(tank.x, tank.y + tank.h);
-      ctx.lineTo(tank.x + tank.w, tank.y + tank.h);
-      ctx.lineTo(tank.x + tank.w, tank.y - 10);
-      ctx.stroke();
-
-      // Graduated depth ruler (meters: 50 px = 1 m) on right tank wall
-      if (state.showVisualGuides) {
-        const rx = tank.x + tank.w;
-        ctx.save();
-        ctx.font = '11px JetBrains Mono, monospace';
-        ctx.textAlign = 'left';
-        for (let halfM = 0; halfM <= 8; halfM++) {
-          const yTick = b.waterY + halfM * 25;
-          if (yTick > tank.y + tank.h - 2) break;
-          const isWhole = halfM % 2 === 0;
-          ctx.strokeStyle = isWhole ? '#cbd5e1' : 'rgba(148, 163, 184, 0.45)';
-          ctx.lineWidth = isWhole ? 1.8 : 1.1;
+          // U-Tube glass background
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.lineWidth = 4;
           ctx.beginPath();
-          ctx.moveTo(rx, yTick);
-          ctx.lineTo(rx + (isWhole ? 10 : 6), yTick);
+          ctx.moveTo(leftX - tubeW / 2, 62); ctx.lineTo(leftX - tubeW / 2, baseY);
+          ctx.lineTo(rightX + tubeW / 2, baseY); ctx.lineTo(rightX + tubeW / 2, 62);
+          ctx.moveTo(leftX + tubeW / 2, 62); ctx.lineTo(leftX + tubeW / 2, baseY - tubeW);
+          ctx.lineTo(rightX - tubeW / 2, baseY - tubeW); ctx.lineTo(rightX - tubeW / 2, 62);
           ctx.stroke();
-          if (isWhole) {
-            ctx.fillStyle = '#cbd5e1';
-            ctx.fillText(`${halfM / 2}m`, rx + 14, yTick + 4);
-          }
-        }
-        ctx.restore();
-      }
 
-      // Dynamometer spring if holding the block!
-      if (state.dragging === 'block') {
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(state.blockX, 24);
-        ctx.lineTo(state.blockX, state.blockY - b.sz / 2);
-        ctx.stroke();
-        ctx.fillStyle = '#121930';
-        ctx.strokeStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.roundRect(state.blockX - 66, 12, 132, 28, 7);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = 'bold 11px JetBrains Mono, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`P_ap = ${b.pAparente.toFixed(1)} N`, state.blockX, 30);
-      }
+          // Liquid 1 (Water/Mercury - blue) filling bottom + left up to h1 + right up to zeroY
+          const h1Px = h1Cm * pxPerCm;
+          const h2Px = state.h2Cm * pxPerCm;
+          ctx.fillStyle = state.rho1 > 5000 ? '#94a3b8' : '#0ea5e9';
+          // Bottom bar
+          ctx.fillRect(leftX - tubeW / 2 + 2, baseY - tubeW + 2, (rightX - leftX) + tubeW - 4, tubeW - 4);
+          // Left column
+          ctx.fillRect(leftX - tubeW / 2 + 2, zeroY - h1Px, tubeW - 4, (baseY - tubeW + 2) - (zeroY - h1Px));
+          // Right stub below interface
+          ctx.fillRect(rightX - tubeW / 2 + 2, zeroY, tubeW - 4, (baseY - tubeW + 2) - zeroY);
 
-      // Draggable Block
-      const bLeft = state.blockX - b.sz / 2;
-      const bTop = state.blockY - b.sz / 2;
-      ctx.fillStyle = b.bl.col;
-      ctx.strokeStyle = b.bl.stroke;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(bLeft, bTop, b.sz, b.sz, 6);
-      ctx.fill();
-      ctx.stroke();
+          // Liquid 2 (Oil/Alcohol - yellow) on right arm above interface
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(rightX - tubeW / 2 + 2, zeroY - h2Px, tubeW - 4, h2Px);
 
-      // Diagonal hatching on submerged fraction V_sub
-      if (state.showVisualGuides && b.subFrac > 0.02) {
-        const subTop = Math.max(bTop, b.waterY);
-        const subH = (bTop + b.sz) - subTop;
-        if (subH > 2) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(bLeft + 2, subTop, b.sz - 4, subH - 2);
-          ctx.clip();
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
-          ctx.lineWidth = 1.6;
-          for (let d = -b.sz; d < b.sz * 2; d += 10) {
-            ctx.beginPath();
-            ctx.moveTo(bLeft + d, subTop + subH);
-            ctx.lineTo(bLeft + d + subH, subTop);
-            ctx.stroke();
-          }
+          // Reference level dashed line y = 0
+          ctx.strokeStyle = '#34d399'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(leftX - 85, zeroY); ctx.lineTo(rightX + 85, zeroY); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#34d399'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'right';
+          ctx.fillText('y = 0 (P_A = P_B)', leftX - 92, zeroY + 4);
+
+          // Height dimension brackets h1 (left) and h2 (right)
+          const drawDim = (x, yTop, yBot, lbl, col) => {
+            ctx.strokeStyle = col; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(x, yTop); ctx.lineTo(x, yBot);
+            ctx.moveTo(x - 6, yTop); ctx.lineTo(x + 6, yTop);
+            ctx.moveTo(x - 6, yBot); ctx.lineTo(x + 6, yBot); ctx.stroke();
+            ctx.fillStyle = col; ctx.font = 'bold 12px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+            ctx.fillText(lbl, x, (yTop + yBot) / 2 - 8);
+          };
+          drawDim(leftX - 54, zeroY - h1Px, zeroY, `h₁=${h1Cm.toFixed(1)}cm`, '#38bdf8');
+          drawDim(rightX + 58, zeroY - h2Px, zeroY, `h₂=${state.h2Cm.toFixed(1)}cm`, '#facc15');
+
+          setTelemetry(telemetryEl, [
+            ['h₁ (Líquido 1)', `${h1Cm.toFixed(2)} cm`],
+            ['h₂ (Líquido 2)', `${state.h2Cm.toFixed(1)} cm`],
+            ['Pressão interface', `${((state.rho2 * 9.8 * state.h2Cm * 0.01)).toFixed(0)} Pa`],
+            ['Razão d₂/d₁', `${(state.rho2 / state.rho1).toFixed(3)}`],
+          ]);
+        } else if (state.mode === 'holes') {
+          // 3-Hole Hydrostatic Pressure Tank (matching reference!)
+          const tx = 145, tw = 165, baseY = H - 62, th = 355;
+          const waterH = (state.tankWater / 100) * (th - 22);
+          const waterTop = baseY - waterH;
+
+          // Depth arrow on far left
+          drawArrow(ctx, 78, baseY - th + 30, 78, baseY - 20, '#f43f5e', 4);
+          ctx.save(); ctx.translate(58, baseY - th / 2); ctx.rotate(-Math.PI / 2);
+          ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('A pressão aumenta com a profundidade', 0, 0);
           ctx.restore();
+
+          // Water column
+          const wGrad = ctx.createLinearGradient(0, waterTop, 0, baseY);
+          wGrad.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
+          wGrad.addColorStop(1, 'rgba(3, 105, 161, 0.85)');
+          ctx.fillStyle = wGrad;
+          ctx.fillRect(tx, waterTop, tw, waterH);
+
+          // Glass cylinder walls
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3.5;
+          ctx.strokeRect(tx, baseY - th, tw, th);
+
+          ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('Baixa pressão', tx + tw / 2, waterTop + 28);
+          ctx.fillText('Alta pressão', tx + tw / 2, baseY - 22);
+
+          // 3 holes at 25%, 52%, 78% from bottom
+          const holes = [
+            { yFrac: 0.72, lbl: 'Jato mais fraco', col: '#7dd3fc' },
+            { yFrac: 0.48, lbl: 'Jato médio', col: '#38bdf8' },
+            { yFrac: 0.22, lbl: 'Jato mais forte', col: '#0284c7' },
+          ];
+          const pxPerM = 48;
+          const Pvals = [];
+          holes.forEach((h) => {
+            const hy = baseY - h.yFrac * th;
+            const depthPx = hy - waterTop;
+            ctx.fillStyle = '#0f172a'; ctx.fillRect(tx + tw - 2, hy - 5, 10, 10);
+            if (depthPx > 4) {
+              const depthM = depthPx / pxPerM;
+              const yAboveFloorM = (baseY - hy) / pxPerM;
+              const v = Math.sqrt(2 * 9.8 * depthM);
+              const tFlight = Math.sqrt((2 * yAboveFloorM) / 9.8);
+              const P = state.tankRho * 9.8 * depthM;
+              Pvals.push(P);
+              ctx.strokeStyle = h.col; ctx.lineWidth = 5; ctx.lineCap = 'round';
+              ctx.beginPath();
+              for (let i = 0; i <= 40; i++) {
+                const ti = (i / 40) * tFlight;
+                const sx = tx + tw + 8 + (v * ti) * pxPerM * 1.15;
+                const sy = hy + (0.5 * 9.8 * ti * ti) * pxPerM;
+                if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+              }
+              ctx.stroke();
+              const hitX = tx + tw + 8 + (v * tFlight) * pxPerM * 1.15;
+              ctx.fillStyle = h.col; ctx.font = 'bold 10px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+              ctx.fillText(`${(P / 1000).toFixed(1)} kPa`, Math.min(W - 40, hitX), baseY + 18);
+            }
+          });
+
+          setTelemetry(telemetryEl, [
+            ['Pressão Furo Superior', Pvals[0] ? `${(Pvals[0] / 1000).toFixed(2)} kPa` : 'Sem água'],
+            ['Pressão Furo Médio', Pvals[1] ? `${(Pvals[1] / 1000).toFixed(2)} kPa` : 'Sem água'],
+            ['Pressão Furo Inferior', Pvals[2] ? `${(Pvals[2] / 1000).toFixed(2)} kPa` : 'Sem água'],
+            ['Densidade d', `${state.tankRho} kg/m³`],
+          ]);
+        } else if (state.mode === 'buoyancy') {
+          const tx = W * 0.25, tw = W * 0.5, baseY = H - 55, waterTop = 165;
+          ctx.fillStyle = 'rgba(14, 165, 233, 0.36)';
+          ctx.fillRect(tx, waterTop, tw, baseY - waterTop);
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3;
+          ctx.strokeRect(tx, 95, tw, baseY - 95);
+
+          const subFrac = Math.min(1, state.objRho / state.liqRho);
+          const sinks = state.objRho > state.liqRho;
+          const bH = 72;
+          const by = sinks ? baseY - bH : waterTop - bH * (1 - subFrac);
+          const bx = W * 0.5 - 42;
+          ctx.fillStyle = '#f59e0b'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.roundRect(bx, by, 84, bH, 8); ctx.fill(); ctx.stroke();
+
+          const P = state.objRho * state.objVol * 9.8;
+          const E = state.liqRho * (state.objVol * subFrac) * 9.8;
+          drawArrow(ctx, W * 0.5, by + bH / 2, W * 0.5, by + bH / 2 + Math.min(110, P * 0.35), '#f43f5e', 3);
+          drawArrow(ctx, W * 0.5, by + bH / 2, W * 0.5, by + bH / 2 - Math.min(110, E * 0.35), '#34d399', 3);
+
+          setTelemetry(telemetryEl, [
+            ['Peso P', `${P.toFixed(1)} N`],
+            ['Empuxo E', `${E.toFixed(1)} N`],
+            ['Volume Submerso', `${Math.round(subFrac * 100)}%`],
+            ['Situação', sinks ? 'Afunda (P > E)' : 'Flutua em Equilíbrio (E = P)'],
+          ]);
+        } else {
+          // Pascal Hydraulic Press
+          const ratio = (state.r2 / state.r1) ** 2;
+          const f2 = state.f1 * ratio;
+          const baseY = H - 70;
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+          ctx.fillRect(190, baseY - 60, 440, 60);
+          ctx.fillRect(190, 220, state.r1 * 12, baseY - 220);
+          ctx.fillRect(630 - state.r2 * 10, 220, state.r2 * 10, baseY - 220);
+          drawArrow(ctx, 190 + state.r1 * 6, 155, 190 + state.r1 * 6, 215, '#f59e0b', 3.5);
+          drawArrow(ctx, 630 - state.r2 * 5, 220, 630 - state.r2 * 5, 125, '#34d399', 4);
+          ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 13px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+          ctx.fillText(`F₁ = ${state.f1} N`, 190 + state.r1 * 6, 145);
+          ctx.fillText(`F₂ = ${f2.toFixed(0)} N`, 630 - state.r2 * 5, 112);
+
+          setTelemetry(telemetryEl, [
+            ['Força Aplicada F₁', `${state.f1} N`],
+            ['Força Resultante F₂', `${f2.toFixed(1)} N`],
+            ['Multiplicação (A₂/A₁)', `${ratio.toFixed(1)}×`],
+          ]);
         }
-      }
-
-      ctx.fillStyle = state.blockKey === 'ice' ? '#0f172a' : '#ffffff';
-      ctx.font = 'bold 11px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(b.bl.name.split(' ')[0], state.blockX, state.blockY - 2);
-      ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillText(`${b.mass.toFixed(1)} kg`, state.blockX, state.blockY + 13);
-
-      // Weight (P) and Buoyancy (E) vectors with crisp labels
-      const maxF = Math.max(b.weight, b.empuxo, 10);
-      const vecScale = 95 / maxF;
-      const pEndY = state.blockY + b.weight * vecScale;
-      drawArrow(ctx, state.blockX - 10, state.blockY, state.blockX - 10, pEndY, '#f87171', 3);
-      ctx.fillStyle = '#f87171';
-      ctx.font = 'bold 12px JetBrains Mono, monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`P=${b.weight.toFixed(0)}N`, state.blockX - 16, pEndY);
-
-      if (b.empuxo > 0.5) {
-        const eEndY = state.blockY - b.empuxo * vecScale;
-        drawArrow(ctx, state.blockX + 10, state.blockY, state.blockX + 10, eEndY, '#38bdf8', 3);
-        ctx.fillStyle = '#38bdf8';
-        ctx.textAlign = 'left';
-        ctx.fillText(`E=${b.empuxo.toFixed(0)}N`, state.blockX + 16, eEndY);
-      }
-
-      // Draggable Stevin Pressure Gauge
-      const depthM = Math.max(0, (state.gauge.y - b.waterY) / 50);
-      const pKPa = 101.3 + (b.fl.rho * state.g * depthM) / 1000;
-      ctx.fillStyle = '#121930';
-      ctx.strokeStyle = '#34d399';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(state.gauge.x, state.gauge.y, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('P', state.gauge.x, state.gauge.y + 4);
-      ctx.fillStyle = '#e8eefc';
-      ctx.fillText(`${pKPa.toFixed(1)} kPa`, state.gauge.x, state.gauge.y - 22);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillText(`h=${depthM.toFixed(2)}m`, state.gauge.x, state.gauge.y + 28);
-    }
-
-    function drawPascal(w, h) {
-      const p1X = 215, p1W = 68;
-      const p2W = Math.min(260, p1W * Math.sqrt(state.areaRatio) * 1.12);
-      const p2X = 560;
-      const botY = 425;
-
-      const p1Y = 160 + state.piston1Push * 135;
-      const p2Lift = (state.piston1Push * 135) / state.areaRatio;
-      const p2Y = 285 - p2Lift;
-
-      // Hydraulic Fluid inside U-tube
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.34)';
-      ctx.beginPath();
-      ctx.moveTo(p1X - p1W / 2, p1Y);
-      ctx.lineTo(p1X - p1W / 2, botY);
-      ctx.lineTo(p2X + p2W / 2, botY);
-      ctx.lineTo(p2X + p2W / 2, p2Y);
-      ctx.lineTo(p2X - p2W / 2, p2Y);
-      ctx.lineTo(p2X - p2W / 2, botY - 58);
-      ctx.lineTo(p1X + p1W / 2, botY - 58);
-      ctx.lineTo(p1X + p1W / 2, p1Y);
-      ctx.closePath();
-      ctx.fill();
-
-      // U-Tube walls
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(p1X - p1W / 2, 120); ctx.lineTo(p1X - p1W / 2, botY);
-      ctx.lineTo(p2X + p2W / 2, botY); ctx.lineTo(p2X + p2W / 2, 120);
-      ctx.moveTo(p1X + p1W / 2, 120); ctx.lineTo(p1X + p1W / 2, botY - 58);
-      ctx.lineTo(p2X - p2W / 2, botY - 58); ctx.lineTo(p2X - p2W / 2, 120);
-      ctx.stroke();
-
-      // Draggable Piston 1 (Small Area A1) with touch-friendly drawHandle
-      ctx.fillStyle = state.dragging === 'piston1' ? '#38bdf8' : '#fbbf24';
-      ctx.fillRect(p1X - p1W / 2 + 2, p1Y - 14, p1W - 4, 14);
-      drawHandle(ctx, p1X, p1Y - 7, state.dragging === 'piston1', '#fbbf24', 8);
-      const F2 = state.carMass * state.g;
-      const F1 = F2 / state.areaRatio;
-      drawArrow(ctx, p1X, p1Y - 68, p1X, p1Y - 22, '#fbbf24', 3.5);
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = 'bold 12px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`F₁ = ${F1.toFixed(0)} N`, p1X, p1Y - 76);
-      ctx.fillStyle = '#bae6fd';
-      ctx.font = '11px Inter, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText('↕ Arraste', p1X - p1W / 2 - 10, p1Y - 3);
-      ctx.textAlign = 'center';
-
-      // Large Piston 2 + Heavy Vehicle Load (Large Area A2)
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(p2X - p2W / 2 + 2, p2Y - 16, p2W - 4, 16);
-      // Heavy load box / stylized car
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#34d399';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.roundRect(p2X - 78, p2Y - 74, 156, 56, 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#e8eefc';
-      ctx.font = 'bold 14px Inter, sans-serif';
-      ctx.fillText(`🚗 ${state.carMass} kg`, p2X, p2Y - 42);
-      ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.fillText(`F₂ = ${F2.toFixed(0)} N (${state.areaRatio}× maior!)`, p2X, p2Y - 84);
-
-      ctx.fillStyle = '#e8eefc';
-      ctx.font = '600 13px Inter, sans-serif';
-      ctx.fillText('Prensa Hidráulica (Pascal): F₁/A₁ = F₂/A₂ — Pressão ΔP transmite-se igualmente!', w / 2, 34);
-    }
-
-    function draw() {
-      const w = canvas.width, h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      drawGrid(ctx, w, h, 40);
-      if (state.mode === 'buoyancy') drawBuoyancy(w, h);
-      else drawPascal(w, h);
-    }
-
-    function destroy() {
-      canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    }
-
-    return { update, draw, destroy };
+      },
+      destroy() {},
+    };
   },
 };

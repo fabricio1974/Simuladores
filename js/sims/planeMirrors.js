@@ -1,4 +1,4 @@
-import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid, drawHandle, drawArrow } from '../ui.js';
 
 export const planeMirrorsSim = {
   id: 'plane-mirrors',
@@ -378,29 +378,27 @@ export const planeMirrorsSim = {
       ctx.moveTo(pinholeX, pinholeY); ctx.lineTo(screenX, pinholeY + hImg / 2);
       ctx.moveTo(pinholeX, pinholeY); ctx.lineTo(screenX, pinholeY - hImg / 2);
       ctx.stroke();
-
-      ctx.strokeStyle = '#f87171';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(screenX, pinholeY - hImg / 2); ctx.lineTo(screenX, pinholeY + hImg / 2 - 8);
-      ctx.stroke();
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath(); ctx.arc(screenX, pinholeY + hImg / 2, 6, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
 
-      // Luminous Candle Object (draggable!)
-      ctx.strokeStyle = '#34d399';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(objX, pinholeY + state.hObj / 2); ctx.lineTo(objX, pinholeY - state.hObj / 2 + 12);
-      ctx.stroke();
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath(); ctx.arc(objX, pinholeY - state.hObj / 2, 8, 0, Math.PI * 2); ctx.fill();
-
-      // Drag handle on back screen + visual distance braces p and p'
+      // Drag handle on back screen (drawn BEFORE arrows so arrows sit cleanly ON TOP!)
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(screenX - 4, pinholeY - 145, 8, 290);
       drawHandle(ctx, screenX, pinholeY, state.dragging === 'pImg', '#38bdf8', 7);
+
+      // Crisp Object Arrow (drawn ON TOP of rays) + height label o
+      drawArrow(ctx, objX, pinholeY + state.hObj / 2, objX, pinholeY - state.hObj / 2, '#34d399', 4.5);
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 12px JetBrains Mono, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`o = ${state.hObj} cm`, objX - 12, pinholeY + 4);
+
+      // Crisp Inverted Image Arrow (drawn ON TOP of camera screen & rays!) + height label i
+      const clampedH = Math.min(280, hImg);
+      drawArrow(ctx, screenX, pinholeY - clampedH / 2, screenX, pinholeY + clampedH / 2, '#f43f5e', 4.5);
+      ctx.fillStyle = '#f43f5e';
+      ctx.font = 'bold 12px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`i = ${hImg.toFixed(1)} cm`, screenX + 14, pinholeY + 4);
 
       const braceY = pinholeY + 166;
       const drawBrace = (x1, x2, col, txt) => {

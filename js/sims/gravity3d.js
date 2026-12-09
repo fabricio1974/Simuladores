@@ -1,5 +1,5 @@
 import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawHandle } from '../ui.js';
-import { createCamera3D, drawSphere3D } from '../engine3d.js';
+import { createCamera3D, drawSphere3D, createSpaceSky3D, drawSpaceSky3D } from '../engine3d.js';
 
 export const gravity3dSim = {
   id: 'gravity-3d',
@@ -297,23 +297,14 @@ export const gravity3dSim = {
       ]);
     }
 
+    const sky3d = createSpaceSky3D(260);
+
     function draw() {
       const w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Deep space background + stars
-      const bg = ctx.createRadialGradient(cx, cy, 15, cx, cy, 460);
-      bg.addColorStop(0, '#0f172a');
-      bg.addColorStop(1, '#040711');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
-      for (const s of stars) {
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Realistic 3D celestial starfield + Milky Way rotating with camera
+      drawSpaceSky3D(ctx, cam, sky3d, cx, cy, w, h);
 
       // 3D Polar Orbital Grid on plane y = 0 (toggleable)
       if (state.showGrid) {
@@ -348,18 +339,27 @@ export const gravity3dSim = {
         }
       }
 
-      // Orbit Trail
-      if (state.trail.length > 1) {
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        state.trail.forEach((pt, idx) => {
-          const p = cam.project(pt.x, 0, pt.z, cx, cy, 1);
-          if (idx === 0) ctx.moveTo(p.sx, p.sy);
-          else ctx.lineTo(p.sx, p.sy);
-        });
-        ctx.stroke();
-      }
+      // Project Orbit Trail with true Z-sorting against the Sun!
+      const projTrail = state.trail.map((pt) => cam.project(pt.x, 0, pt.z, cx, cy, 1));
+      const drawTrailHalf = (front) => {
+        if (projTrail.length < 2) return;
+        ctx.save();
+        ctx.strokeStyle = front ? '#38bdf8' : 'rgba(56, 189, 248, 0.58)';
+        ctx.lineWidth = front ? 2.5 : 1.9;
+        for (let i = 1; i < projTrail.length; i++) {
+          const p0 = projTrail[i - 1], p1 = projTrail[i];
+          const midZ = (p0.z + p1.z) * 0.5;
+          if ((front && midZ >= sunP.z) || (!front && midZ < sunP.z)) {
+            ctx.beginPath();
+            ctx.moveTo(p0.sx, p0.sy);
+            ctx.lineTo(p1.sx, p1.sy);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      };
+      // Draw back half of orbit (behind Sun)
+      drawTrailHalf(false);
 
       // Analytical Perihelion & Aphelion 3D markers for elliptical orbits (0.05 <= e < 0.99)
       const GM = getGM();
@@ -428,6 +428,13 @@ export const gravity3dSim = {
       ];
       bodies.sort((a, b) => a.z - b.z);
       for (const b of bodies) b.draw();
+
+      // Draw front half of orbit (in front of the Sun!)
+      drawTrailHalf(true);
+      // Re-draw planet on top if planet is in front of Sun
+      if (pScr.z >= sunP.z) {
+        bodies.find((b) => b.z === pScr.z)?.draw();
+      }
 
       ctx.fillStyle = '#e8eefc';
       ctx.font = '600 13px Inter, sans-serif';

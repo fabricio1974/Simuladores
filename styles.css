@@ -31,6 +31,7 @@
   --y1: #34d399; --y1-2: #fbbf24;
   --y2: #22d3ee; --y2-2: #818cf8;
   --y3: #38bdf8; --y3-2: #c084fc;
+  --y4: #a78bfa; --y4-2: #f472b6;
 
   --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
 
@@ -67,6 +68,7 @@ html[data-theme="light"] {
   --y1: #047857; --y1-2: #b45309;
   --y2: #0e7490; --y2-2: #4f46e5;
   --y3: #0369a1; --y3-2: #7e22ce;
+  --y4: #6d28d9; --y4-2: #be185d;
   --ok: #047857; --warn: #b45309; --bad: #b91c1c;
 
   --shadow: 0 18px 40px rgba(15, 23, 42, 0.14);
@@ -76,6 +78,7 @@ html[data-theme="light"] {
 [data-year-accent="1"] { --accent: var(--y1); --accent-2: var(--y1-2); --accent-soft: color-mix(in srgb, var(--y1) 16%, transparent); --accent-glow: color-mix(in srgb, var(--y1) 38%, transparent); }
 [data-year-accent="2"] { --accent: var(--y2); --accent-2: var(--y2-2); --accent-soft: color-mix(in srgb, var(--y2) 16%, transparent); --accent-glow: color-mix(in srgb, var(--y2) 38%, transparent); }
 [data-year-accent="3"] { --accent: var(--y3); --accent-2: var(--y3-2); --accent-soft: color-mix(in srgb, var(--y3) 16%, transparent); --accent-glow: color-mix(in srgb, var(--y3) 38%, transparent); }
+[data-year-accent="4"] { --accent: var(--y4); --accent-2: var(--y4-2); --accent-soft: color-mix(in srgb, var(--y4) 16%, transparent); --accent-glow: color-mix(in srgb, var(--y4) 38%, transparent); }
 
 /* ---------- Base ---------- */
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -218,6 +221,11 @@ kbd {
 .year-tab[data-year="1"].active { color: var(--y1); border-color: color-mix(in srgb, var(--y1) 55%, transparent); }
 .year-tab[data-year="2"].active { color: var(--y2); border-color: color-mix(in srgb, var(--y2) 55%, transparent); }
 .year-tab[data-year="3"].active { color: var(--y3); border-color: color-mix(in srgb, var(--y3) 55%, transparent); }
+.year-tab[data-year="4"].active {
+  color: var(--y4);
+  border-color: color-mix(in srgb, var(--y4) 60%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--y4) 28%, transparent);
+}
 
 .topbar-tools { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 
@@ -386,6 +394,7 @@ body.presentation-mode .sidebar { top: 0; height: 100vh; }
 .sim-group[data-year-accent="1"] .sim-group-title { color: var(--y1); }
 .sim-group[data-year-accent="2"] .sim-group-title { color: var(--y2); }
 .sim-group[data-year-accent="3"] .sim-group-title { color: var(--y3); }
+.sim-group[data-year-accent="4"] .sim-group-title { color: var(--y4); }
 .sim-group-title { margin-right: auto; }
 .sim-group-count {
   font-family: 'JetBrains Mono', monospace;
@@ -433,6 +442,7 @@ body.presentation-mode .sidebar { top: 0; height: 100vh; }
 .sim-card[data-year-accent="1"] { --accent: var(--y1); --accent-soft: color-mix(in srgb, var(--y1) 14%, transparent); }
 .sim-card[data-year-accent="2"] { --accent: var(--y2); --accent-soft: color-mix(in srgb, var(--y2) 14%, transparent); }
 .sim-card[data-year-accent="3"] { --accent: var(--y3); --accent-soft: color-mix(in srgb, var(--y3) 14%, transparent); }
+.sim-card[data-year-accent="4"] { --accent: var(--y4); --accent-soft: color-mix(in srgb, var(--y4) 14%, transparent); }
 .sim-card:hover { border-color: var(--border-strong); transform: translateX(3px); background: var(--surface-2); }
 .sim-card:hover::before { opacity: 0.9; }
 .sim-card.active {
@@ -1049,4 +1059,59 @@ html[data-theme="light"] .cat-actin { --cat: #be123c; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+
+/* ---------- Aba de Análise Gráfica & Fórmulas LaTeX (KaTeX) ---------- */
+#chart-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  background: #060a16;
+}
+.chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.55rem;
+}
+.chart-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.chart-pill:hover { color: var(--text); border-color: var(--border-strong); }
+.chart-pill.active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.chart-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.formula-line {
+  padding: 0.22rem 0;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.formula-line .katex { font-size: 0.92em; color: var(--text); }
+.formula-note {
+  padding-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-family: 'Inter', sans-serif;
 }

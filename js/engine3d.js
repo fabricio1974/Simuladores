@@ -223,3 +223,88 @@ export function drawPolygon3D(ctx, pts, fill = null, stroke = null, lineWidth = 
   }
   ctx.restore();
 }
+
+
+// Realistic 3D celestial sphere skybox (spectral-colored stars + tilted Milky Way band rotating with camera)
+export function createSpaceSky3D(count = 240) {
+  const starColors = ['#dbeafe', '#bfdbfe', '#ffffff', '#fef9c3', '#fde68a', '#fed7aa'];
+  const stars = [];
+  for (let i = 0; i < count; i++) {
+    // 45% clustered along a tilted Milky Way galactic plane, 55% isotropic sphere
+    const inMilkyWay = i < count * 0.45;
+    const lon = Math.random() * Math.PI * 2;
+    let lat = inMilkyWay
+      ? (Math.random() - 0.5) * 0.34 + (Math.random() - 0.5) * 0.16
+      : Math.asin(2 * Math.random() - 1);
+    let x = Math.cos(lat) * Math.cos(lon);
+    let y = Math.sin(lat);
+    let z = Math.cos(lat) * Math.sin(lon);
+    // Tilt Milky Way by 38 deg
+    const tilt = 0.66;
+    const yt = y * Math.cos(tilt) - z * Math.sin(tilt);
+    const zt = y * Math.sin(tilt) + z * Math.cos(tilt);
+    stars.push({
+      x, y: yt, z: zt,
+      r: inMilkyWay ? 0.55 + Math.random() * 1.15 : 0.7 + Math.random() * 1.55,
+      color: starColors[Math.floor(Math.random() * starColors.length)],
+      alpha: 0.35 + Math.random() * 0.65,
+      mw: inMilkyWay,
+    });
+  }
+  return { stars };
+}
+
+export function drawSpaceSky3D(ctx, cam, sky, cx, cy, w, h) {
+  ctx.save();
+  const bg = ctx.createRadialGradient(cx, cy, 12, cx, cy, Math.max(w, h) * 0.75);
+  bg.addColorStop(0, '#070d1f');
+  bg.addColorStop(0.55, '#040712');
+  bg.addColorStop(1, '#02040a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const cosY = Math.cos(cam.rotY), sinY = Math.sin(cam.rotY);
+  const cosX = Math.cos(cam.rotX), sinX = Math.sin(cam.rotX);
+  const R = Math.max(w, h) * 0.92;
+
+  // Soft Milky Way nebula glow along the galactic band
+  for (let i = 0; i < 16; i++) {
+    const lon = (i / 16) * Math.PI * 2;
+    const x0 = Math.cos(lon), y0 = 0, z0 = Math.sin(lon);
+    const yt = y0 * Math.cos(0.66) - z0 * Math.sin(0.66);
+    const zt = y0 * Math.sin(0.66) + z0 * Math.cos(0.66);
+    const x1 = x0 * cosY - zt * sinY;
+    const z1 = x0 * sinY + zt * cosY;
+    const y2 = yt * cosX - z1 * sinX;
+    const z2 = yt * sinX + z1 * cosX;
+    if (z2 < -0.15) continue;
+    const sx = cx + x1 * R;
+    const sy = cy + y2 * R;
+    const g = ctx.createRadialGradient(sx, sy, 4, sx, sy, 125);
+    g.addColorStop(0, 'rgba(99, 102, 241, 0.055)');
+    g.addColorStop(0.5, 'rgba(56, 189, 248, 0.028)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 125, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Project 3D celestial stars
+  for (const s of sky.stars) {
+    const x1 = s.x * cosY - s.z * sinY;
+    const z1 = s.x * sinY + s.z * cosY;
+    const y2 = s.y * cosX - z1 * sinX;
+    const z2 = s.y * sinX + z1 * cosX;
+    if (z2 < -0.25) continue; // behind camera hemisphere
+    const sx = cx + x1 * R;
+    const sy = cy + y2 * R;
+    if (sx < -4 || sx > w + 4 || sy < -4 || sy > h + 4) continue;
+    ctx.globalAlpha = s.alpha * Math.min(1, 0.45 + z2 * 0.65);
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}

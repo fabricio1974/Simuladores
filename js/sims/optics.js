@@ -14,9 +14,11 @@ export const opticsSim = {
       fMag: 105,
       pMag: 185,
       hObj: 75,
+      showRays: true,
+      showValues: true,
       showThirdRay: true,
       showGaussCard: true,
-      dragging: null, // 'object' | 'focus' | null
+      dragging: null, // 'object-x' | 'object-h' | 'focus' | null
     };
 
     const cx = canvas.width / 2;
@@ -103,6 +105,16 @@ export const opticsSim = {
     });
 
     addCheckbox(controlsEl, {
+      label: 'Mostrar linhas de projeção (raios)',
+      checked: state.showRays,
+      onChange: (v) => { state.showRays = v; },
+    });
+    addCheckbox(controlsEl, {
+      label: 'Mostrar valores no desenho (o, i, p, p\')',
+      checked: state.showValues,
+      onChange: (v) => { state.showValues = v; },
+    });
+    addCheckbox(controlsEl, {
       label: 'Mostrar 3º raio notável (via foco)',
       checked: state.showThirdRay,
       onChange: (v) => { state.showThirdRay = v; },
@@ -128,8 +140,14 @@ export const opticsSim = {
       const objTopY = cy - state.hObj;
 
       const minY = Math.min(cy, objTopY), maxY = Math.max(cy, objTopY);
-      if (Math.hypot(mx - objX, my - objTopY) < 28 || (Math.abs(mx - objX) < 18 && my >= minY - 12 && my <= maxY + 12)) {
-        state.dragging = 'object';
+      // Grabbing the shaft slides distance p ONLY (never accidentally changes height o!)
+      // Grabbing the very tip adjusts height o
+      if (Math.hypot(mx - objX, my - objTopY) < 16) {
+        state.dragging = 'object-h';
+        return;
+      }
+      if (Math.abs(mx - objX) < 22 && my >= minY - 12 && my <= maxY + 12) {
+        state.dragging = 'object-x';
         return;
       }
       if (Math.hypot(mx - (cx - state.fMag), my - cy) < 22 || Math.hypot(mx - (cx + state.fMag), my - cy) < 22) {
@@ -143,12 +161,13 @@ export const opticsSim = {
       const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
       const my = (e.clientY - rect.top) * (canvas.height / rect.height);
 
-      if (state.dragging === 'object') {
+      if (state.dragging === 'object-x') {
         state.pMag = Math.round(Math.max(35, Math.min(355, cx - mx)) / 5) * 5;
+        pSlider.setDisplayValue(state.pMag);
+      } else if (state.dragging === 'object-h') {
         let rawH = Math.round(Math.max(-125, Math.min(125, cy - my)) / 5) * 5;
         if (Math.abs(rawH) < 20) rawH = rawH >= 0 ? 20 : -20;
         state.hObj = rawH;
-        pSlider.setDisplayValue(state.pMag);
         hSlider.setDisplayValue(state.hObj);
       } else if (state.dragging === 'focus') {
         state.fMag = Math.round(Math.max(50, Math.min(180, Math.abs(mx - cx))) / 5) * 5;
@@ -314,6 +333,7 @@ export const opticsSim = {
         const isVirtual = pPrime < 0;
 
         const drawRealAndVirtualRay = (xStart, yStart, xHit, yHit, xOutDir, yOutDir, color) => {
+          if (!state.showRays) return;
           // Incident real ray
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.8;
@@ -352,15 +372,17 @@ export const opticsSim = {
         // Ray 2: Through optical center (lens) or vertex (mirror: symmetrical reflection)
         const dir2X = isLens ? (cx - objX) : (objX - cx);
         const dir2Y = cy - objTopY;
-        drawRealAndVirtualRay(objX, objTopY, cx, cy, dir2X, dir2Y, 'rgba(129, 140, 248, 0.88)');
+        if (state.showRays) {
+          drawRealAndVirtualRay(objX, objTopY, cx, cy, dir2X, dir2Y, 'rgba(129, 140, 248, 0.88)');
 
-        // Ray 3: Aimed at object-side focal point -> exits parallel to axis
-        if (state.showThirdRay && Math.abs(p - state.fMag) > 8) {
-          const fObjX = isLens ? (isConverging ? cx - state.fMag : cx + state.fMag) : (isConverging ? cx - state.fMag : cx + state.fMag);
-          const slope = (cy - objTopY) / (fObjX - objX);
-          const yHit3 = objTopY + slope * (cx - objX);
-          if (Math.abs(yHit3 - cy) < 190) {
-            drawRealAndVirtualRay(objX, objTopY, cx, yHit3, isLens ? 1 : -1, 0, 'rgba(52, 211, 153, 0.82)');
+          // Ray 3: Aimed at object-side focal point -> exits parallel to axis
+          if (state.showThirdRay && Math.abs(p - state.fMag) > 8) {
+            const fObjX = isLens ? (isConverging ? cx - state.fMag : cx + state.fMag) : (isConverging ? cx - state.fMag : cx + state.fMag);
+            const slope = (cy - objTopY) / (fObjX - objX);
+            const yHit3 = objTopY + slope * (cx - objX);
+            if (Math.abs(yHit3 - cy) < 190) {
+              drawRealAndVirtualRay(objX, objTopY, cx, yHit3, isLens ? 1 : -1, 0, 'rgba(52, 211, 153, 0.82)');
+            }
           }
         }
 
@@ -389,6 +411,12 @@ export const opticsSim = {
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(isVirtual ? 'Imagem (Virtual)' : 'Imagem (Real)', imgX, imgTopY + (hImg >= 0 ? -14 : 18));
+        if (state.showValues) {
+          ctx.fillStyle = '#34d399';
+          ctx.fillText(`o=${Math.abs(state.hObj)}cm  p=${p}cm`, objX, cy + (state.hObj >= 0 ? 22 : -18));
+          ctx.fillStyle = '#f87171';
+          ctx.fillText(`i=${Math.abs(hImg).toFixed(1)}cm  p'=${pPrime.toFixed(1)}cm`, imgX, cy + (hImg >= 0 ? 22 : -18));
+        }
         ctx.restore();
       } else {
         // p === f -> Rays emerge parallel (Improper image at infinity!)

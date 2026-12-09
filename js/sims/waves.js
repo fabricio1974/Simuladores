@@ -1,468 +1,365 @@
-import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawGrid, drawHandle } from '../ui.js';
-import { drawSphere3D } from '../engine3d.js';
-
-function lambdaNmToRGB(nm) {
-  let r = 0, g = 0, b = 0;
-  if (nm >= 380 && nm < 440) { r = -(nm - 440) / 60; b = 1; }
-  else if (nm < 490) { g = (nm - 440) / 50; b = 1; }
-  else if (nm < 510) { g = 1; b = -(nm - 510) / 20; }
-  else if (nm < 580) { r = (nm - 510) / 70; g = 1; }
-  else if (nm < 645) { r = 1; g = -(nm - 645) / 65; }
-  else { r = 1; }
-  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
-}
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
 
 export const wavesSim = {
   id: 'waves',
   year: 2,
   yearLabel: '2º Ano • Ondulatória',
-  cap: 'Caps. 17 e 18 — Ondas, Interferência 2D e Fenda Dupla de Young',
-  title: 'Ondas: Cordas, Interferência 2D e Fenda Dupla (Young)',
-  desc: 'Puxe a corda vibrante, arraste as fontes F₁, F₂ no Tanque 2D ou explore a Experiência da Fenda Dupla de Young medindo franjas de luz no anteparo!',
+  cap: 'Caps. 17 e 18 — Pulso em Corda, Interferência 2D, Som e Fenda de Young',
+  title: 'Ondas: Pulso (Fixo/Móvel), Interferência, Som 2D e Young',
+  desc: 'Dispare um único pulso na corda (extremidade fixa vs. móvel), observe interferência construtiva/destrutiva na água, simule som atravessando portas/materiais visto de cima e varie o nº de fendas em Young!',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
+    const W = canvas.width, H = canvas.height;
+
     const state = {
-      mode: 'string', // 'string' | 'tank' | 'young'
-      // Mode 1: Vibrating String
-      harmonic: 3,
-      tension: 40,
-      mu: 0.01,
-      L: 1.2,
-      ampPx: 75,
-      showEnvelope: true,
-      // Mode 2: 2D Ripple Tank
-      lambda: 56,
-      showNodals: false,
-      f1: { x: 260, y: 175 },
-      f2: { x: 260, y: 325 },
-      probe: { x: 560, y: 250 },
-      // Mode 3: Young's Double Slit Experiment
-      lightNm: 532,   // green laser nm (380..700)
-      slitDmm: 0.35,  // slit separation d in mm (0.15..0.80)
-      screenDm: 1.5,  // screen distance D in meters
-      youngProbeY: 250, // vertical draggable probe on screen
-      dragging: null,
+      mode: 'pulse', // 'pulse' | 'water2d' | 'sound2d' | 'young'
       playing: true,
       t: 0,
-      phase: 0,
+      // Single Pulse on String
+      endType: 'fixed', // 'fixed' | 'free'
+      pulsePos: 0.12, // 0..1 along string
+      pulseDir: 1,
+      pulseSign: 1,
+      pulseSpeed: 0.42,
+      // 2D Water Interference
+      lamWater: 42,
+      srcSep: 150,
+      probe: { x: W * 0.62, y: H * 0.42 },
+      // 2D Sound Top-Down Room
+      doorWidth: 72,
+      wallMat: 'concrete', // 'concrete' | 'wood' | 'foam'
+      // Young N-Slit Diffraction Grating
+      nSlits: 2,
+      slitD: 32,
+      lamNm: 530,
     };
 
-    const tankBuf = document.createElement('canvas');
-    tankBuf.width = 210;
-    tankBuf.height = 125;
-    const tankCtx = tankBuf.getContext('2d');
-    const tankImg = tankCtx.createImageData(tankBuf.width, tankBuf.height);
+    const btnPlay = document.createElement('button');
+    btnPlay.className = 'btn btn-primary';
+    const syncPlay = () => { btnPlay.textContent = state.playing ? '⏸ Pausar' : '▶ Continuar'; };
+    syncPlay();
+    btnPlay.onclick = () => { state.playing = !state.playing; syncPlay(); };
 
-    const pauseBtn = document.createElement('button');
-    pauseBtn.className = 'btn';
-    pauseBtn.textContent = 'Pausar';
-    pauseBtn.onclick = () => {
-      state.playing = !state.playing;
-      pauseBtn.textContent = state.playing ? 'Pausar' : 'Continuar';
+    const btnPulse = document.createElement('button');
+    btnPulse.className = 'btn';
+    btnPulse.textContent = '⚡ Disparar Pulso';
+    btnPulse.onclick = () => {
+      state.mode = 'pulse';
+      state.pulsePos = 0.08;
+      state.pulseDir = 1;
+      state.pulseSign = 1;
+      state.playing = true;
+      syncPlay();
     };
-    actionsEl.appendChild(pauseBtn);
+    actionsEl.append(btnPlay, btnPulse);
 
+    const dynWrap = document.createElement('div');
     addButtonGroup(controlsEl, {
-      label: 'Experimento Ondulatório',
-      columns: 3,
+      label: 'Fenômeno Ondulatório',
       value: state.mode,
+      columns: 2,
       options: [
-        { value: 'string', label: 'Cordas' },
-        { value: 'tank', label: 'Tanque 2D' },
-        { value: 'young', label: 'Young (Luz)' },
+        { value: 'pulse', label: '〰️ Pulso (Fixo/Móvel)' },
+        { value: 'water2d', label: '💧 Interferência 2D' },
+        { value: 'sound2d', label: '🚪 Som 2D (Porta)' },
+        { value: 'young', label: '🌈 Young (N Fendas)' },
       ],
-      onChange: (v) => { state.mode = v; },
+      onChange: (v) => { state.mode = v; buildControls(); },
     });
+    controlsEl.appendChild(dynWrap);
 
-    addSlider(controlsEl, {
-      label: 'Harmônico da Corda (n)',
-      min: 1, max: 6, step: 1, value: state.harmonic, unit: 'º',
-      onChange: (v) => { state.harmonic = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Tração na Corda (T)',
-      min: 10, max: 160, step: 5, value: state.tension, unit: ' N',
-      onChange: (v) => { state.tension = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Densidade Linear (μ)',
-      min: 0.005, max: 0.04, step: 0.005, value: state.mu, unit: ' kg/m',
-      onChange: (v) => { state.mu = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Comprimento Onda (λ Tanque)',
-      min: 30, max: 100, step: 2, value: state.lambda, unit: ' px',
-      onChange: (v) => { state.lambda = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Laser Young (λ luz)',
-      min: 380, max: 700, step: 5, value: state.lightNm, unit: ' nm',
-      onChange: (v) => { state.lightNm = v; },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Separação das Fendas (d)',
-      min: 0.15, max: 0.80, step: 0.05, value: state.slitDmm, unit: ' mm',
-      onChange: (v) => { state.slitDmm = v; },
-    });
-
-    addCheckbox(controlsEl, {
-      label: 'Mostrar envoltória, Nós (N) e Ventres (V)',
-      checked: state.showEnvelope,
-      onChange: (v) => { state.showEnvelope = v; },
-    });
-
-    addCheckbox(controlsEl, {
-      label: 'Linhas nodais (Tanque 2D)',
-      checked: state.showNodals,
-      onChange: (v) => { state.showNodals = v; },
-    });
-
-    addFormulaBox(controlsEl, [
-      'Taylor: v = √(T / μ)   |   fₙ = n·v / (2L)',
-      'Young: Δy = λ·D / d   |   I = I₀·cos²(πdy/λD)',
-      'Arraste corda, fontes F₁/F₂ ou sonda no anteparo!'
-    ]);
-
-    const screenX = 585;
-    const getSlitX = () => Math.round(475 - ((state.screenDm - 0.8) / 2.0) * 290);
+    function buildControls() {
+      dynWrap.innerHTML = '';
+      if (state.mode === 'pulse') {
+        addButtonGroup(dynWrap, {
+          label: 'Extremidade da Corda',
+          value: state.endType,
+          columns: 2,
+          options: [
+            { value: 'fixed', label: '🔒 Ponto Fixo (Inverte)' },
+            { value: 'free', label: '⭕ Ponto Móvel (Anel)' },
+          ],
+          onChange: (v) => { state.endType = v; state.pulsePos = 0.08; state.pulseDir = 1; state.pulseSign = 1; },
+        });
+        addSlider(dynWrap, { label: 'Velocidade do Pulso', min: 0.15, max: 0.85, step: 0.05, value: state.pulseSpeed, format: (v) => `${(v * 20).toFixed(1)} m/s`, onChange: (v) => { state.pulseSpeed = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: '\\text{Ponto Fixo: reflexão com inversão de fase } (\\Delta\\phi = \\pi)' },
+          { tex: '\\text{Ponto Móvel (Anel): reflexão sem inversão } (\\Delta\\phi = 0)' },
+        ]);
+      } else if (state.mode === 'water2d') {
+        addSlider(dynWrap, { label: 'Comprimento de Onda (λ)', min: 24, max: 76, step: 2, value: state.lamWater, unit: ' px', onChange: (v) => { state.lamWater = v; } });
+        addSlider(dynWrap, { label: 'Separação das Fontes (d)', min: 60, max: 260, step: 10, value: state.srcSep, unit: ' px', onChange: (v) => { state.srcSep = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: '\\text{Construtiva: } \\Delta d = n \\cdot \\lambda \\quad|\\quad \\text{Destrutiva: } \\Delta d = (n + \\tfrac{1}{2})\\lambda' },
+          'Clique na água para posicionar a sonda e medir Δd!',
+        ]);
+      } else if (state.mode === 'sound2d') {
+        addSlider(dynWrap, { label: 'Abertura da Porta / Fenda', min: 24, max: 180, step: 8, value: state.doorWidth, unit: ' cm', onChange: (v) => { state.doorWidth = v; } });
+        addButtonGroup(dynWrap, {
+          label: 'Material da Parede',
+          value: state.wallMat,
+          columns: 3,
+          options: [
+            { value: 'concrete', label: 'Concreto' },
+            { value: 'wood', label: 'Madeira' },
+            { value: 'foam', label: 'Espuma' },
+          ],
+          onChange: (v) => { state.wallMat = v; },
+        });
+        addFormulaBox(dynWrap, [
+          'Difração: o som contorna a abertura da porta e se espalha pelo outro cômodo!',
+          'Concreto reflete quase todo o som; madeira transmite parte; espuma acústica absorve.',
+        ]);
+      } else {
+        addSlider(dynWrap, { label: 'Número de Fendas (N)', min: 2, max: 8, step: 1, value: state.nSlits, onChange: (v) => { state.nSlits = v; } });
+        addSlider(dynWrap, { label: 'Espaçamento (d)', min: 18, max: 60, step: 2, value: state.slitD, unit: ' µm', onChange: (v) => { state.slitD = v; } });
+        addSlider(dynWrap, { label: 'Comprimento de Onda (λ)', min: 400, max: 700, step: 10, value: state.lamNm, unit: ' nm', onChange: (v) => { state.lamNm = v; } });
+        addFormulaBox(dynWrap, [
+          { tex: 'd \\sin\\theta = m \\lambda \\quad|\\quad I(\\theta) \\propto \\left(\\frac{\\sin(N\\beta/2)}{\\sin(\\beta/2)}\\right)^2' },
+          'Aumente N para ver os máximos principais ficarem mais finos e intensos (Rede de Difração)!',
+        ]);
+      }
+    }
+    buildControls();
 
     const onDown = (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-
-      if (state.mode === 'string') {
-        state.dragging = 'string';
-        state.ampPx = Math.max(15, Math.min(130, Math.abs(my - canvas.height / 2)));
-      } else if (state.mode === 'tank') {
-        if (Math.hypot(mx - state.probe.x, my - state.probe.y) < 22) state.dragging = state.probe;
-        else if (Math.hypot(mx - state.f1.x, my - state.f1.y) < 22) state.dragging = state.f1;
-        else if (Math.hypot(mx - state.f2.x, my - state.f2.y) < 22) state.dragging = state.f2;
-      } else if (state.mode === 'young') {
-        if (Math.abs(mx - getSlitX()) < 26) {
-          state.dragging = 'youngSlit';
-        } else if (mx >= 510) {
-          state.dragging = 'youngProbe';
-          state.youngProbeY = Math.max(48, Math.min(canvas.height - 48, my));
-        }
-      }
+      if (state.mode !== 'water2d') return;
+      const r = canvas.getBoundingClientRect();
+      state.probe.x = (e.clientX - r.left) * (W / r.width);
+      state.probe.y = (e.clientY - r.top) * (H / r.height);
     };
-
-    const onMove = (e) => {
-      if (!state.dragging) return;
-      const rect = canvas.getBoundingClientRect();
-      const mx = Math.max(24, Math.min(canvas.width - 24, (e.clientX - rect.left) * (canvas.width / rect.width)));
-      const my = Math.max(24, Math.min(canvas.height - 24, (e.clientY - rect.top) * (canvas.height / rect.height)));
-      if (state.dragging === 'string') {
-        state.ampPx = Math.max(15, Math.min(130, Math.abs(my - canvas.height / 2)));
-      } else if (state.dragging === 'youngSlit') {
-        const clampedX = Math.max(185, Math.min(475, mx));
-        state.screenDm = Math.round((0.8 + ((475 - clampedX) / 290) * 2.0) * 20) / 20;
-      } else if (state.dragging === 'youngProbe') {
-        state.youngProbeY = Math.max(48, Math.min(canvas.height - 48, my));
-      } else {
-        state.dragging.x = mx;
-        state.dragging.y = my;
-      }
-    };
-    const onUp = () => { state.dragging = null; };
-
     canvas.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
 
-    function update(dt) {
-      if (state.playing) {
-        state.t += dt;
-        const vStr = Math.sqrt(state.tension / state.mu);
-        state.phase += (3.2 + state.harmonic * vStr * 0.025) * dt;
-      }
-
-      if (state.mode === 'string') {
-        const v = Math.sqrt(state.tension / state.mu);
-        const lambdaM = (2 * state.L) / state.harmonic;
-        const freq = (state.harmonic * v) / (2 * state.L);
-        setTelemetry(telemetryEl, [
-          ['v (Taylor)', `${v.toFixed(1)} m/s`],
-          ['Harmônico', `${state.harmonic}º (${state.harmonic + 1} nós)`],
-          ['λ', `${lambdaM.toFixed(2)} m`],
-          ['Frequência fₙ', `${freq.toFixed(1)} Hz`],
-        ]);
-      } else if (state.mode === 'tank') {
-        const d1 = Math.hypot(state.probe.x - state.f1.x, state.probe.y - state.f1.y);
-        const d2 = Math.hypot(state.probe.x - state.f2.x, state.probe.y - state.f2.y);
-        const ddLam = Math.abs(d1 - d2) / state.lambda;
-        const frac = Math.abs((ddLam % 1) - 0.5);
-        const kind = frac > 0.36 ? 'CONSTRUTIVA' : frac < 0.14 ? 'DESTRUTIVA' : 'Intermediária';
-        setTelemetry(telemetryEl, [
-          ['d₁ / d₂', `${(d1 / state.lambda).toFixed(2)}λ / ${(d2 / state.lambda).toFixed(2)}λ`],
-          ['|d₁ − d₂|', `${ddLam.toFixed(2)} λ`],
-          ['Interferência em P', kind],
-        ]);
-      } else {
-        // Young's Double Slit exact optics: Δy = λ*D/d (in mm)
-        const dyMm = ((state.lightNm * 1e-6) * (state.screenDm * 1000)) / state.slitDmm;
-        const yMm = ((canvas.height / 2 - state.youngProbeY) / 195) * 14; // screen height spans +-14 mm
-        const orderM = yMm / dyMm;
-        const frac = Math.abs((Math.abs(orderM) % 1) - 0.5);
-        const bandKind = frac > 0.36 ? `Máximo Claro (m ≈ ${Math.round(orderM)})` : frac < 0.14 ? 'Mínimo Escuro (destrutiva)' : 'Transição';
-        setTelemetry(telemetryEl, [
-          ['λ / d', `${state.lightNm} nm / ${state.slitDmm.toFixed(2)} mm`],
-          ['Distância D / Δy', `${state.screenDm.toFixed(2)} m / ${dyMm.toFixed(2)} mm`],
-          ['Sonda y', `${yMm >= 0 ? '+' : ''}${yMm.toFixed(2)} mm (m=${orderM.toFixed(2)})`],
-          ['Franja', bandKind],
-        ]);
-      }
+    function nmToColor(nm) {
+      if (nm < 450) return '#6366f1';
+      if (nm < 495) return '#38bdf8';
+      if (nm < 570) return '#22c55e';
+      if (nm < 600) return '#facc15';
+      return '#f43f5e';
     }
 
-    function drawStringMode(w, h) {
-      const sx = 72, ex = w - 72, cy = h / 2, lenPx = ex - sx;
-      const osc = Math.cos(state.phase);
+    return {
+      update(dt) {
+        if (!state.playing) return;
+        state.t += dt;
+        if (state.mode === 'pulse') {
+          state.pulsePos += state.pulseDir * state.pulseSpeed * dt;
+          if (state.pulsePos >= 0.96) {
+            state.pulsePos = 0.96;
+            state.pulseDir = -1;
+            state.pulseSign = state.endType === 'fixed' ? -state.pulseSign : state.pulseSign;
+          } else if (state.pulsePos <= 0.04) {
+            state.pulsePos = 0.04;
+            state.pulseDir = 1;
+            state.pulseSign = -state.pulseSign;
+          }
+        }
+      },
+      draw() {
+        ctx.clearRect(0, 0, W, H);
+        drawGrid(ctx, W, H, 38);
 
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(sx - 18, cy - 85, 18, 170);
-      ctx.fillRect(ex, cy - 85, 18, 170);
+        if (state.mode === 'pulse') {
+          const x0 = 65, x1 = W - 85, midY = H * 0.52, len = x1 - x0;
+          // Dashed equilibrium line
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)'; ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(x0, midY); ctx.lineTo(x1, midY); ctx.stroke();
+          ctx.setLineDash([]);
 
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(ex, cy); ctx.stroke();
-      ctx.setLineDash([]);
+          // Right boundary pole (fixed clamp vs sliding ring)
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(x1, midY - 115); ctx.lineTo(x1, midY + 115); ctx.stroke();
 
-      if (state.showEnvelope) {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
-        ctx.lineWidth = 1.6;
-        for (const sgn of [-1, 1]) {
+          // Gaussian single pulse on string
+          const pX = x0 + state.pulsePos * len;
+          const sigma = 34;
+          const amp = 88 * state.pulseSign;
+          const yAt = (x) => {
+            const d = x - pX;
+            return midY - amp * Math.exp(-(d * d) / (2 * sigma * sigma));
+          };
+
+          ctx.strokeStyle = state.pulseSign > 0 ? '#38bdf8' : '#f43f5e';
+          ctx.lineWidth = 4;
           ctx.beginPath();
-          for (let i = 0; i <= 140; i++) {
-            const f = i / 140;
-            const x = sx + f * lenPx;
-            const y = cy + sgn * state.ampPx * Math.sin(state.harmonic * Math.PI * f);
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          for (let x = x0; x <= x1; x += 3) {
+            const y = state.endType === 'fixed' && Math.abs(x - x1) < 3 ? midY : yAt(x);
+            if (x === x0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
           }
           ctx.stroke();
-        }
-      }
 
-      ctx.save();
-      ctx.strokeStyle = '#38bdf8'; ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 12; ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      for (let i = 0; i <= 160; i++) {
-        const f = i / 160;
-        const x = sx + f * lenPx;
-        const y = cy - state.ampPx * Math.sin(state.harmonic * Math.PI * f) * osc;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-      ctx.restore();
+          // Clamp or Free Ring visual
+          const endY = state.endType === 'fixed' ? midY : yAt(x1);
+          ctx.fillStyle = state.endType === 'fixed' ? '#f43f5e' : '#34d399';
+          ctx.beginPath(); ctx.arc(x1, endY, 10, 0, Math.PI * 2); ctx.fill();
 
-      if (state.showEnvelope) {
-        for (let k = 0; k <= state.harmonic; k++) {
-          const nx = sx + (k / state.harmonic) * lenPx;
-          ctx.fillStyle = '#f87171';
-          ctx.beginPath(); ctx.arc(nx, cy, 5.5, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
-          ctx.fillText('N', nx, cy + 20);
-        }
-        for (let k = 0; k < state.harmonic; k++) {
-          const vx = sx + ((k + 0.5) / state.harmonic) * lenPx;
-          ctx.fillStyle = '#34d399'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
-          ctx.fillText('V', vx, cy - state.ampPx - 14);
-        }
-      }
+          ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 13px Space Grotesk, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(state.endType === 'fixed' ? 'Extremidade FIXA: pulso reflete INVERTIDO (Δφ = π)' : 'Extremidade MÓVEL (Anel): pulso reflete SEM INVERTER (Δφ = 0)', W / 2, 42);
 
-      ctx.fillStyle = '#e8eefc'; ctx.font = '600 13px Inter, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`Onda Estacionária — ${state.harmonic}º Harmônico (L = ${state.L} m) • Puxe a corda!`, w / 2, 34);
-    }
+          setTelemetry(telemetryEl, [
+            ['Extremidade', state.endType === 'fixed' ? 'Fixa (inverte fase)' : 'Móvel (mantém fase)'],
+            ['Sentido', state.pulseDir > 0 ? 'Incidente (→)' : 'Refletido (←)'],
+            ['Fase Atual', state.pulseSign > 0 ? 'Crista (+A)' : 'Vale (−A)'],
+          ]);
+        } else if (state.mode === 'water2d') {
+          // High-contrast 2D Water Interference highlighting Constructive vs Destructive nodal lines!
+          const s1 = { x: W * 0.24, y: H * 0.5 - state.srcSep / 2 };
+          const s2 = { x: W * 0.24, y: H * 0.5 + state.srcSep / 2 };
+          const k = (2 * Math.PI) / state.lamWater;
+          const step = 7;
 
-    function drawTankMode(w, h) {
-      const bw = tankBuf.width, bh = tankBuf.height;
-      const sx = bw / w, sy = bh / h;
-      const k = (2 * Math.PI) / state.lambda;
-      const phase = state.t * 5.2;
-      const data = tankImg.data;
-      let idx = 0;
-      for (let y = 0; y < bh; y++) {
-        const cyReal = y / sy;
-        for (let x = 0; x < bw; x++) {
-          const cxReal = x / sx;
-          const d1 = Math.hypot(cxReal - state.f1.x, cyReal - state.f1.y);
-          const d2 = Math.hypot(cxReal - state.f2.x, cyReal - state.f2.y);
-          const norm = ((Math.sin(k * d1 - phase) + Math.sin(k * d2 - phase)) * 0.5 + 1) * 0.5;
-          const isNodal = state.showNodals && Math.abs(((Math.abs(d1 - d2) / state.lambda) % 1) - 0.5) < 0.06;
-          if (isNodal) {
-            data[idx++] = 215;
-            data[idx++] = 68;
-            data[idx++] = 82;
-          } else {
-            data[idx++] = Math.round(12 + norm * 52);
-            data[idx++] = Math.round(24 + norm * 165);
-            data[idx++] = Math.round(52 + norm * 195);
+          for (let y = 36; y < H - 36; y += step) {
+            for (let x = 36; x < W - 36; x += step) {
+              const d1 = Math.hypot(x - s1.x, y - s1.y);
+              const d2 = Math.hypot(x - s2.x, y - s2.y);
+              const val = Math.sin(k * d1 - state.t * 5.5) + Math.sin(k * d2 - state.t * 5.5); // -2..+2
+              const env = Math.abs(Math.cos(k * (d1 - d2) * 0.5)); // 1 = constructive antinode, 0 = destructive node!
+              if (env < 0.18) {
+                ctx.fillStyle = 'rgba(244, 63, 94, 0.35)'; // Highlight destructive nodal line subtly in dark crimson
+              } else {
+                const bright = (val + 2) / 4;
+                ctx.fillStyle = `rgba(56, 189, 248, ${(bright * 0.78).toFixed(2)})`;
+              }
+              ctx.fillRect(x, y, step, step);
+            }
           }
-          data[idx++] = 255;
+
+          // Sources
+          [s1, s2].forEach((s, i) => {
+            ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 10px JetBrains Mono, monospace'; ctx.textAlign = 'right';
+            ctx.fillText(`F${i + 1}`, s.x - 10, s.y + 4);
+          });
+
+          // Clickable probe
+          const d1 = Math.hypot(state.probe.x - s1.x, state.probe.y - s1.y);
+          const d2 = Math.hypot(state.probe.x - s2.x, state.probe.y - s2.y);
+          const ddLam = Math.abs(d1 - d2) / state.lamWater;
+          const isConst = Math.abs(ddLam - Math.round(ddLam)) < 0.22;
+          ctx.strokeStyle = isConst ? '#34d399' : '#f43f5e'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(state.probe.x, state.probe.y, 10, 0, Math.PI * 2); ctx.stroke();
+
+          ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('Brilho Ciano = Interferência Construtiva (Ventres)  |  Faixas Vermelho-Escuro = Destrutiva (Nós)', W / 2, 22);
+
+          setTelemetry(telemetryEl, [
+            ['Sonda Δd = |d₁−d₂|', `${ddLam.toFixed(2)} λ`],
+            ['Tipo no Ponto', isConst ? '✓ CONSTRUTIVA (Ventre)' : '✗ DESTRUTIVA (Linha Nodal)'],
+            ['Separação d / λ', `${(state.srcSep / state.lamWater).toFixed(2)} λ`],
+          ]);
+        } else if (state.mode === 'sound2d') {
+          // Top-down 2D Sound Propagation through a Door/Slit & Solid Wall!
+          const wallX = W * 0.44, cy = H * 0.5;
+          const gapHalf = state.doorWidth * 0.55;
+          const srcX = 115, srcY = cy;
+          const matProps = {
+            concrete: { name: 'Concreto', refl: 0.92, trans: 0.05, col: '#64748b' },
+            wood: { name: 'Madeira', refl: 0.55, trans: 0.30, col: '#a16207' },
+            foam: { name: 'Espuma Acústica', refl: 0.12, trans: 0.08, col: '#4f46e5' },
+          }[state.wallMat];
+
+          // Incident waves on left room
+          for (let r = (state.t * 110) % 36; r < 340; r += 36) {
+            ctx.strokeStyle = `rgba(56, 189, 248, ${Math.max(0.08, 0.78 - r / 420)})`;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.arc(srcX, srcY, r, -Math.PI * 0.48, Math.PI * 0.48); ctx.stroke();
+          }
+          // Reflected waves off wall (strong for concrete, weak for foam!)
+          if (matProps.refl > 0.15) {
+            for (let r = (state.t * 110) % 36; r < 240; r += 36) {
+              ctx.strokeStyle = `rgba(244, 63, 94, ${Math.max(0.04, matProps.refl * (0.55 - r / 360))})`;
+              ctx.lineWidth = 1.8;
+              ctx.beginPath(); ctx.arc(wallX * 2 - srcX, srcY, r + 90, Math.PI * 0.65, Math.PI * 1.35); ctx.stroke();
+            }
+          }
+          // Diffracted circular waves emerging from the door slit into the right room!
+          for (let r = (state.t * 110) % 36; r < 440; r += 36) {
+            ctx.strokeStyle = `rgba(52, 211, 153, ${Math.max(0.08, 0.85 - r / 480)})`;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.arc(wallX, cy, r, -Math.PI * 0.49, Math.PI * 0.49); ctx.stroke();
+          }
+          // Transmitted sound through solid wall (if wood)
+          if (matProps.trans > 0.12) {
+            for (let r = (state.t * 110) % 44; r < 320; r += 44) {
+              ctx.strokeStyle = `rgba(251, 191, 36, ${matProps.trans * 0.6})`;
+              ctx.lineWidth = 1.6;
+              ctx.beginPath(); ctx.moveTo(wallX + 18 + r, 55); ctx.lineTo(wallX + 18 + r, H - 55); ctx.stroke();
+            }
+          }
+
+          // Top-down Room Wall with Door Opening
+          ctx.fillStyle = matProps.col;
+          ctx.fillRect(wallX - 9, 45, 18, cy - gapHalf - 45);
+          ctx.fillRect(wallX - 9, cy + gapHalf, 18, H - 45 - (cy + gapHalf));
+          // Speaker source
+          ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(srcX, srcY, 12, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('🔊 Fonte Sonora (Vista de Cima)', srcX + 20, 32);
+          ctx.fillText(`Porta (${state.doorWidth} cm) — Difração`, wallX + 95, 32);
+
+          setTelemetry(telemetryEl, [
+            ['Material da Parede', matProps.name],
+            ['Reflexão / Absorção', `${Math.round(matProps.refl * 100)}% refl. / ${Math.round((1 - matProps.refl - matProps.trans) * 100)}% abs.`],
+            ['Transmissão no Sólido', `${Math.round(matProps.trans * 100)}%`],
+            ['Abertura da Porta', `${state.doorWidth} cm`],
+          ]);
+        } else {
+          // Young N-Slit Diffraction Grating (N = 2..8!)
+          const barrierX = 210, screenX = W - 180, cy = H * 0.5;
+          const col = nmToColor(state.lamNm);
+
+          // Barrier with N slits
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 6;
+          ctx.beginPath(); ctx.moveTo(barrierX, 45); ctx.lineTo(barrierX, H - 45); ctx.stroke();
+          const slitSpacingPx = Math.min(26, 170 / state.nSlits);
+          for (let i = 0; i < state.nSlits; i++) {
+            const sy = cy + (i - (state.nSlits - 1) / 2) * slitSpacingPx;
+            ctx.fillStyle = '#070b17'; ctx.fillRect(barrierX - 4, sy - 3, 8, 6);
+            ctx.fillStyle = col; ctx.beginPath(); ctx.arc(barrierX, sy, 2.5, 0, Math.PI * 2); ctx.fill();
+          }
+
+          // Interference Intensity Pattern I(y) on screen + intensity curve on right!
+          const N = state.nSlits;
+          const kFactor = (state.slitD / state.lamNm) * 0.95;
+          for (let y = 50; y <= H - 50; y += 2) {
+            const dy = y - cy;
+            const beta = dy * kFactor;
+            let I;
+            if (Math.abs(Math.sin(beta / 2)) < 1e-4) I = 1;
+            else {
+              const r = Math.sin((N * beta) / 2) / (N * Math.sin(beta / 2));
+              I = r * r;
+            }
+            // Screen glow strip
+            ctx.fillStyle = col;
+            ctx.globalAlpha = Math.min(1, I * 0.95);
+            ctx.fillRect(screenX - 8, y, 16, 2.5);
+            ctx.globalAlpha = 1;
+          }
+          // Intensity graph curve to the right of screen
+          ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.beginPath();
+          for (let y = 50; y <= H - 50; y += 2) {
+            const beta = (y - cy) * kFactor;
+            const r = Math.abs(Math.sin(beta / 2)) < 1e-4 ? 1 : Math.sin((N * beta) / 2) / (N * Math.sin(beta / 2));
+            const gx = screenX + 20 + r * r * 125;
+            if (y === 50) ctx.moveTo(gx, y); else ctx.lineTo(gx, y);
+          }
+          ctx.stroke();
+
+          ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 12px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(`Experimento de Young / Rede de Difração com N = ${N} fendas`, W / 2, 28);
+
+          setTelemetry(telemetryEl, [
+            ['Nº de Fendas (N)', `${N}`],
+            ['Comprimento λ', `${state.lamNm} nm`],
+            ['Espaçamento d', `${state.slitD} µm`],
+            ['Largura dos Máximos', `∝ 1/N (${N > 2 ? 'mais estreitos e nítidos!' : 'padrão cosseno²'})`],
+          ]);
         }
-      }
-      tankCtx.putImageData(tankImg, 0, 0);
-      ctx.drawImage(tankBuf, 0, 0, w, h);
-
-      ctx.save();
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(state.f1.x, state.f1.y); ctx.lineTo(state.probe.x, state.probe.y);
-      ctx.moveTo(state.f2.x, state.f2.y); ctx.lineTo(state.probe.x, state.probe.y);
-      ctx.stroke();
-      ctx.restore();
-
-      drawSphere3D(ctx, state.f1.x, state.f1.y, 13, '#fecaca', '#ef4444', '#7f1d1d', 'F₁');
-      drawSphere3D(ctx, state.f2.x, state.f2.y, 13, '#fecaca', '#ef4444', '#7f1d1d', 'F₂');
-      drawSphere3D(ctx, state.probe.x, state.probe.y, 11, '#fef08a', '#fbbf24', '#854d0e', 'P');
-
-      // Floating interference badge next to probe P
-      const d1 = Math.hypot(state.probe.x - state.f1.x, state.probe.y - state.f1.y);
-      const d2 = Math.hypot(state.probe.x - state.f2.x, state.probe.y - state.f2.y);
-      const ddLam = Math.abs(d1 - d2) / state.lambda;
-      const frac = Math.abs((ddLam % 1) - 0.5);
-      const badgeTxt = frac > 0.36 ? '★ CONSTRUTIVA' : frac < 0.14 ? '✕ DESTRUTIVA' : '~ Intermediária';
-      const badgeCol = frac > 0.36 ? '#34d399' : frac < 0.14 ? '#f87171' : '#fbbf24';
-      const cardW = 148, cardH = 44;
-      const cardX = Math.max(12, Math.min(w - cardW - 12, state.probe.x + 18));
-      const cardY = Math.max(12, Math.min(h - cardH - 12, state.probe.y - 22));
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.strokeStyle = badgeCol;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(cardX, cardY, cardW, cardH, 8); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#e8eefc';
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(`Δd = ${ddLam.toFixed(2)} λ`, cardX + 10, cardY + 17);
-      ctx.fillStyle = badgeCol;
-      ctx.fillText(badgeTxt, cardX + 10, cardY + 34);
-    }
-
-    function drawYoungDoubleSlit(w, h) {
-      const cy = h / 2;
-      const [r, g, b] = lambdaNmToRGB(state.lightNm);
-      const colStr = `rgb(${r}, ${g}, ${b})`;
-      const slitX = getSlitX();
-      const slitHalfSep = 16 + state.slitDmm * 48;
-
-      // Laser emitter on left
-      ctx.fillStyle = '#334155'; ctx.strokeStyle = colStr; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(24, cy - 18, 66, 36, 8); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#e8eefc'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
-      ctx.fillText(`${state.lightNm}nm`, 57, cy + 4);
-
-      // Incident monochromatic laser beam expanding onto double slit
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.24)`;
-      ctx.beginPath();
-      ctx.moveTo(90, cy - 8); ctx.lineTo(slitX, cy - slitHalfSep - 18);
-      ctx.lineTo(slitX, cy + slitHalfSep + 18); ctx.lineTo(90, cy + 8);
-      ctx.closePath(); ctx.fill();
-
-      // Double-Slit Barrier (draggable horizontally to change D!)
-      ctx.fillStyle = state.dragging === 'youngSlit' ? '#fbbf24' : '#64748b';
-      ctx.fillRect(slitX - 4, 48, 8, cy - slitHalfSep - 56);
-      ctx.fillRect(slitX - 4, cy - slitHalfSep + 8, 8, slitHalfSep * 2 - 16);
-      ctx.fillRect(slitX - 4, cy + slitHalfSep + 8, 8, h - 48 - (cy + slitHalfSep + 8));
-
-      // Drag handle on slit barrier (touch-friendly drawHandle)
-      drawHandle(ctx, slitX, h - 38, state.dragging === 'youngSlit', '#fbbf24', 8);
-
-      // Live D distance brace between slit barrier and screen
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(slitX + 4, h - 22); ctx.lineTo(screenX - 4, h - 22);
-      ctx.stroke();
-      ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
-      ctx.fillText(`D = ${state.screenDm.toFixed(2)} m`, (slitX + screenX) / 2, h - 7);
-
-      ctx.fillStyle = '#cbd5e1'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'right';
-      ctx.fillText('S₁', slitX - 10, cy - slitHalfSep + 4);
-      ctx.fillText('S₂', slitX - 10, cy + slitHalfSep + 4);
-
-      // Animated Huygens Circular Wavefronts radiating from S1 and S2!
-      const waveStep = 24 + (state.lightNm - 380) * 0.04;
-      const phaseShift = (state.t * 55) % waveStep;
-      const maxRad = (screenX - slitX) + 120;
-      ctx.save();
-      ctx.beginPath(); ctx.rect(slitX + 4, 48, screenX - slitX - 4, h - 96); ctx.clip();
-      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.30)`;
-      ctx.lineWidth = 1.6;
-      for (let rad = phaseShift; rad < maxRad; rad += waveStep) {
-        ctx.beginPath(); ctx.arc(slitX, cy - slitHalfSep, rad, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-        ctx.beginPath(); ctx.arc(slitX, cy + slitHalfSep, rad, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-      }
-      ctx.restore();
-
-      // Interference Fringes Screen (x = screenX..screenX+36) + Intensity Curve I(y) (right of screen)!
-      const dyMm = ((state.lightNm * 1e-6) * (state.screenDm * 1000)) / state.slitDmm;
-      const evalIntensity = (py) => {
-        const yMm = ((cy - py) / 195) * 14;
-        const cosVal = Math.cos((Math.PI * yMm) / dyMm);
-        const env = Math.exp(-Math.pow(yMm / 14, 2) * 0.8); // gentle single-slit diffraction envelope
-        return cosVal * cosVal * env;
-      };
-
-      // Draw Fringe Strip pixel-row by pixel-row!
-      for (let py = 48; py <= h - 48; py += 2) {
-        const I = evalIntensity(py);
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.06 + I * 0.94).toFixed(2)})`;
-        ctx.fillRect(screenX, py, 34, 2);
-      }
-      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.8;
-      ctx.strokeRect(screenX, 48, 34, h - 96);
-
-      // Intensity Curve I(y) = I0 * cos²(...) to the right of the screen!
-      const curveBaseX = screenX + 44;
-      const curveMaxW = 165;
-      ctx.strokeStyle = colStr;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      for (let py = 48; py <= h - 48; py += 2) {
-        const px = curveBaseX + evalIntensity(py) * curveMaxW;
-        if (py === 48) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-
-      // Draggable Vertical Probe across screen & intensity curve!
-      const py = state.youngProbeY;
-      ctx.strokeStyle = '#fbbf24'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.moveTo(slitX, cy - slitHalfSep); ctx.lineTo(screenX, py); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(slitX, cy + slitHalfSep); ctx.lineTo(screenX, py); ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(screenX - 8, py); ctx.lineTo(curveBaseX + curveMaxW + 6, py); ctx.stroke();
-      drawHandle(ctx, screenX + 17, py, state.dragging === 'youngProbe', '#fbbf24', 8);
-
-      ctx.fillStyle = '#e8eefc'; ctx.font = '600 13px Inter, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`Fenda Dupla de Young (D = ${state.screenDm.toFixed(2)} m • Δy = ${dyMm.toFixed(2)} mm) — Arraste as fendas (D) ou a sonda!`, w / 2, 28);
-      ctx.fillStyle = '#94a3b8'; ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillText('Curva I(y) = I₀·cos²(πdy/λD)', curveBaseX + 82, h - 20);
-    }
-
-    function draw() {
-      const w = canvas.width, h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      drawGrid(ctx, w, h, 40);
-      if (state.mode === 'string') drawStringMode(w, h);
-      else if (state.mode === 'tank') drawTankMode(w, h);
-      else drawYoungDoubleSlit(w, h);
-    }
-
-    function destroy() {
-      canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    }
-
-    return { update, draw, destroy };
+      },
+      destroy() {
+        canvas.removeEventListener('pointerdown', onDown);
+      },
+    };
   },
 };

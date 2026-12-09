@@ -59,7 +59,8 @@ export const refractionSim = {
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
     const state = {
-      mode: 'snell', // 'snell' | 'prism' | 'fiber' | 'diopter'
+      mode: 'snell', // 'snell' | 'prism' | 'fiber' | 'diopter' | 'atomic'
+      atomicPhase: 0,
       theta1: 42,
       n1: 1.52,
       n2: 1.00,
@@ -104,6 +105,7 @@ export const refractionSim = {
         { value: 'prism', label: 'Prisma 🌈' },
         { value: 'fiber', label: 'Fibra Óptica' },
         { value: 'diopter', label: 'Dioptro (Peixe 🐟)' },
+        { value: 'atomic', label: '⚛️ Visão Atômica (v=c/n)' },
       ],
       onChange: (v) => { state.mode = v; },
     });
@@ -692,6 +694,77 @@ export const refractionSim = {
       ctx.fillText(`Dioptro Plano (n = ${nLiq.toFixed(2)}): h' = h·(n_ar / n_água) — Arraste o peixe 🐟 ou o olho 👁️!`, w / 2, 30);
     }
 
+    function drawAtomicRefraction(w, h) {
+      const nMat = Math.max(1.0, state.n1);
+      const slabL = w * 0.28, slabR = w * 0.72, cy = h * 0.50;
+      const vFrac = 1 / nMat;
+
+      // Transparent Material Slab (Glass / Water / Diamond)
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(slabL, 74, slabR - slabL, h - 148);
+      ctx.strokeRect(slabL, 74, slabR - slabL, h - 148);
+
+      // Labels for regions
+      ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+      ctx.fillText('Vácuo (v = c)', slabL / 2, 62);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(`Meio Transparente (n = ${nMat.toFixed(2)} → v = ${(vFrac * 100).toFixed(0)}% c)`, w / 2, 62);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('Vácuo (volta a v = c!)', (slabR + w) / 2, 62);
+
+      // Atomic lattice inside material: nuclei + oscillating electron clouds!
+      const kVac = 0.045;
+      const kMat = kVac * nMat; // shorter wavelength lambda = lambda0 / n!
+      const omega = 5.2;
+      const phaseAt = (x) => {
+        if (x < slabL) return kVac * x - omega * state.atomicPhase;
+        if (x <= slabR) return kVac * slabL + kMat * (x - slabL) - omega * state.atomicPhase;
+        return kVac * slabL + kMat * (slabR - slabL) + kVac * (x - slabR) - omega * state.atomicPhase;
+      };
+
+      for (let gx = slabL + 34; gx <= slabR - 30; gx += 46) {
+        const osc = Math.sin(phaseAt(gx)) * 14;
+        for (let gy = 130; gy <= h - 130; gy += 68) {
+          // Secondary wavelet ripple around oscillating electron
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.18)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(gx, gy + osc, 16 + Math.abs(osc) * 0.5, 0, Math.PI * 2); ctx.stroke();
+          // Positive atomic nucleus (fixed)
+          ctx.fillStyle = '#f87171';
+          ctx.beginPath(); ctx.arc(gx, gy, 4, 0, Math.PI * 2); ctx.fill();
+          // Electron cloud oscillating driven by the electric field!
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath(); ctx.arc(gx, gy + osc, 3.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Superposed Resulting Light Wave (wavelength compresses & phase speed slows inside!)
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
+      ctx.shadowColor = '#facc15';
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      for (let x = 20; x <= w - 20; x += 3) {
+        const y = cy + Math.sin(phaseAt(x)) * 52;
+        if (x === 20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#e2e8f0'; ctx.font = '600 12px Inter, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('A onda incidente faz os elétrons oscilarem; a superposição das ondas secundárias reduz a velocidade de fase para v = c/n!', w / 2, h - 26);
+
+      setTelemetry(telemetryEl, [
+        ['Índice de Refração n', `${nMat.toFixed(2)}`],
+        ['Velocidade no Meio', `${(3e5 / nMat).toFixed(0)} km/s (${(vFrac * 100).toFixed(1)}% de c)`],
+        ['Comprimento λ / λ₀', `${(vFrac * 100).toFixed(1)}%`],
+        ['Frequência f', 'Constante (não muda!)'],
+      ]);
+    }
+
     function draw() {
       const w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
@@ -699,7 +772,14 @@ export const refractionSim = {
       if (state.mode === 'snell') drawSnell(w, h);
       else if (state.mode === 'prism') drawPrism(w, h);
       else if (state.mode === 'fiber') drawFiber(w, h);
+      else if (state.mode === 'atomic') drawAtomicRefraction(w, h);
       else drawDiopterFish(w, h);
+    }
+
+    const origUpdate = update;
+    function updateWithAtomic(dt = 0.016) {
+      state.atomicPhase += dt;
+      if (state.mode !== 'atomic') origUpdate(dt);
     }
 
     function destroy() {
@@ -709,6 +789,6 @@ export const refractionSim = {
       window.removeEventListener('pointercancel', onUp);
     }
 
-    return { update, draw, destroy };
+    return { update: updateWithAtomic, draw, destroy };
   },
 };

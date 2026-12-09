@@ -692,13 +692,13 @@ export const matterScaleSim = {
     }
 
     const zoomSlider = addSlider(controlsEl, {
-      label: 'Escala de Zoom (10ˣ m)',
-      min: -18.0, max: -2.0, step: 0.05, value: state.logScale,
-      format: (v) => `10^(${v.toFixed(1)}) m`,
+      label: 'Profundidade do Zoom (10⁻ˣ m)',
+      min: 2.0, max: 18.0, step: 0.05, value: -state.logScale,
+      format: (v) => `10^(−${v.toFixed(1)}) m`,
       onChange: (v) => {
         state.autoTour = false;
         tourBtn.textContent = '▶ Viagem Automática';
-        state.targetLogScale = v;
+        state.targetLogScale = -v;
       },
     });
 
@@ -813,8 +813,9 @@ export const matterScaleSim = {
       e.preventDefault();
       state.autoTour = false;
       tourBtn.textContent = '▶ Viagem Automática';
+      // Scroll UP (deltaY < 0) = ZOOM IN (more negative exponent toward 10^-18 m)
       const delta = e.deltaY > 0 ? 0.45 : -0.45;
-      state.targetLogScale = Math.max(-18.0, Math.min(-2.0, state.targetLogScale - delta));
+      state.targetLogScale = Math.max(-18.0, Math.min(-2.0, state.targetLogScale + delta));
     };
 
     const onPointerDown = (e) => {
@@ -896,9 +897,10 @@ export const matterScaleSim = {
       const diff = state.targetLogScale - state.logScale;
       if (Math.abs(diff) > 0.002) {
         state.logScale += diff * Math.min(1, dt * 6.5);
-        zoomSlider.setDisplayValue(state.logScale);
+        zoomSlider.setDisplayValue(-state.logScale);
       } else {
         state.logScale = state.targetLogScale;
+        zoomSlider.setDisplayValue(-state.logScale);
       }
 
       const lv = getLevelForExp(state.logScale);
@@ -1498,6 +1500,43 @@ export const matterScaleSim = {
 
       drawItems.sort((a, b) => a.z - b.z);
       for (const it of drawItems) it.draw();
+
+      // Atomic-Scale Chemical Bond Visualization (valence electron sharing / transfer with neighbor!)
+      if (state.showBondElectrons) {
+        const bondDist = (shells.length === 1 ? 155 : maxR + 75);
+        const nbP = cam.project(bondDist, 0, 0, cx, cy, zoomScale);
+        const midP = cam.project(bondDist * 0.5, 0, 0, cx, cy, zoomScale);
+
+        // Shared orbital overlap glow between the two atoms
+        ctx.save();
+        const ovGrad = ctx.createRadialGradient(midP.sx, midP.sy, 4, midP.sx, midP.sy, 58 * zoomScale);
+        ovGrad.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
+        ovGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        ctx.fillStyle = ovGrad;
+        ctx.beginPath(); ctx.arc(midP.sx, midP.sy, 58 * zoomScale, 0, Math.PI * 2); ctx.fill();
+
+        // Neighbor atom valence shell + nucleus
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(nbP.sx, nbP.sy, 54 * nbP.scale * zoomScale, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        drawSphere3D(ctx, nbP.sx, nbP.sy, 9 * nbP.scale * zoomScale, '#cbd5e1', '#64748b', '#1e293b', '');
+
+        // Figure-8 shared bonding electron pair (or ionic transfer for Salt)
+        for (let eIdx = 0; eIdx < 2; eIdx++) {
+          const ph = state.t * 2.8 + eIdx * Math.PI;
+          const bx3 = mat.key === 'Salt'
+            ? ((state.t * 0.65 + eIdx * 0.5) % 1) * bondDist
+            : bondDist * (0.5 + 0.46 * Math.sin(ph));
+          const by3 = Math.sin(2 * ph) * 26;
+          const bz3 = Math.cos(ph) * 18;
+          const ep = cam.project(bx3, by3, bz3, cx, cy, zoomScale);
+          ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 12;
+          drawSphere3D(ctx, ep.sx, ep.sy, 5.5 * ep.scale * zoomScale, '#ffffff', '#fbbf24', '#b45309', '');
+        }
+        ctx.fillStyle = '#fde047'; ctx.font = 'bold 11px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+        ctx.fillText(mat.key === 'Salt' ? 'e⁻ transferido (Ligação Iônica)' : 'Par de e⁻ compartilhado (Ligação Química)', midP.sx, midP.sy - 46 * zoomScale);
+        ctx.restore();
+      }
 
       // Photon wave packet animation
       if (state.photonEvent) {

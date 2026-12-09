@@ -1,425 +1,234 @@
-import { addSlider, addButtonGroup, addCheckbox, addFormulaBox, setTelemetry, drawArrow, drawGrid } from '../ui.js';
-
-const STAGE_NAMES_ENGINE = [
-  'A→B: Expansão Isotérmica (absorve Q_Q)',
-  'B→C: Expansão Adiabática (Q=0, esfria)',
-  'C→D: Compressão Isotérmica (rejeita Q_F)',
-  'D→A: Compressão Adiabática (Q=0, aquece)',
-];
-
-const STAGE_NAMES_FRIDGE = [
-  'A→D: Expansão Adiabática (esfria)',
-  'D→C: Expansão Isotérmica (retira Q_F)',
-  'C→B: Compressão Adiabática (aquece)',
-  'B→A: Compressão Isotérmica (rejeita Q_Q)',
-];
+import { addSlider, addButtonGroup, addFormulaBox, setTelemetry, drawGrid } from '../ui.js';
+import { drawGraduatedAxes } from '../charts.js';
 
 export const heatEngineSim = {
   id: 'heat-engine',
   year: 2,
   yearLabel: '2º Ano • Termodinâmica',
-  cap: 'Cap. 9 — 2ª Lei da Termodinâmica e Ciclo de Carnot',
-  title: 'Máquinas Térmicas, Ciclo de Carnot e Refrigerador',
-  desc: 'Arraste os reservatórios Quente (T_Q) e Frio (T_F) ou clique no diagrama P×V de Carnot para acompanhar o rendimento máximo η = 1 − T_F/T_Q e o modo Refrigerador!',
+  cap: 'Cap. 9 — Máquinas Térmicas (Carnot, Otto, Diesel, Rankine e Newcomen)',
+  title: 'Máquinas Térmicas Reais e Ciclos (P×V e T×S)',
+  desc: 'Compare o funcionamento mecânico e os diagramas P×V / T×S das grandes máquinas térmicas da história: Carnot, Motor Otto, Motor Diesel, Turbina Rankine e Máquina de Newcomen.',
 
   init({ canvas, ctx, controlsEl, actionsEl, telemetryEl }) {
+    const W = canvas.width, H = canvas.height;
+
     const state = {
-      mode: 'engine', // 'engine' | 'fridge'
-      TQ: 800,        // Kelvin (400..1200)
-      TF: 300,        // Kelvin (150..550, always <= TQ - 50)
-      carnotFrac: 100,// % of Carnot efficiency (20..100%)
-      qInput: 1000,   // J per cycle
+      engine: 'otto', // 'carnot' | 'otto' | 'diesel' | 'rankine' | 'newcomen'
+      chartType: 'PV', // 'PV' | 'TS'
+      tHot: 650, // K
+      tCold: 300, // K
+      compRatio: 8, // compression ratio r
       playing: true,
-      cycleU: 0,      // 0..4 continuous cycle parameter (0..1 AB, 1..2 BC, 2..3 CD, 3..4 DA)
-      wheelAngle: 0,
-      flowPhase: 0,
-      logVolume: false,
-      dragging: null, // 'TQ' | 'TF' | null
+      phase: 0, // 0..4 cycle stroke
     };
 
-    const hotBox = { x: 42, y: 48, w: 265, h: 66 };
-    const coldBox = { x: 42, y: 378, w: 265, h: 66 };
-    const pvBox = { x: 358, y: 48, w: 455, h: 396 };
-
-    const pauseBtn = document.createElement('button');
-    pauseBtn.className = 'btn primary';
-    pauseBtn.textContent = 'Pausar';
-    pauseBtn.onclick = () => {
-      state.playing = !state.playing;
-      pauseBtn.textContent = state.playing ? 'Pausar' : 'Continuar';
-    };
-    actionsEl.appendChild(pauseBtn);
+    const btnPlay = document.createElement('button');
+    btnPlay.className = 'btn btn-primary';
+    const syncPlay = () => { btnPlay.textContent = state.playing ? '⏸ Pausar' : '▶ Continuar'; };
+    syncPlay();
+    btnPlay.onclick = () => { state.playing = !state.playing; syncPlay(); };
+    actionsEl.append(btnPlay);
 
     addButtonGroup(controlsEl, {
-      label: 'Operação Termodinâmica',
+      label: 'Máquina Térmica / Ciclo',
+      value: state.engine,
       columns: 2,
-      value: state.mode,
       options: [
-        { value: 'engine', label: '⚙️ Motor (Horário)' },
-        { value: 'fridge', label: '❄️ Refrigerador' },
+        { value: 'carnot', label: 'Carnot (Ideal)' },
+        { value: 'otto', label: '🔥 Otto (4 Tempos)' },
+        { value: 'diesel', label: '🚛 Diesel' },
+        { value: 'rankine', label: '⚡ Rankine (Vapor)' },
+        { value: 'newcomen', label: '🏛️ Newcomen (1712)' },
       ],
-      onChange: (v) => { state.mode = v; },
+      onChange: (v) => { state.engine = v; },
     });
-
-    const tqSlider = addSlider(controlsEl, {
-      label: 'Fonte Quente (T_Q)',
-      min: 400, max: 1200, step: 10, value: state.TQ, unit: ' K',
-      onChange: (v) => {
-        state.TQ = Math.max(state.TF + 50, v);
-        tqSlider.setDisplayValue(state.TQ);
-      },
+    addButtonGroup(controlsEl, {
+      label: 'Diagrama Termodinâmico',
+      value: state.chartType,
+      columns: 2,
+      options: [{ value: 'PV', label: 'Diagrama P × V' }, { value: 'TS', label: 'Diagrama T × S' }],
+      onChange: (v) => { state.chartType = v; },
     });
-
-    const tfSlider = addSlider(controlsEl, {
-      label: 'Fonte Fria (T_F)',
-      min: 150, max: 550, step: 10, value: state.TF, unit: ' K',
-      onChange: (v) => {
-        state.TF = Math.min(state.TQ - 50, v);
-        tfSlider.setDisplayValue(state.TF);
-      },
-    });
-
-    addSlider(controlsEl, {
-      label: 'Eficiência Real (% de Carnot)',
-      min: 25, max: 100, step: 5, value: state.carnotFrac, unit: '%',
-      onChange: (v) => { state.carnotFrac = v; },
-    });
-
-    addCheckbox(controlsEl, {
-      label: 'Escala logarítmica em V (P×V)',
-      checked: state.logVolume,
-      onChange: (v) => { state.logVolume = v; },
-    });
-
+    addSlider(controlsEl, { label: 'Fonte Quente (T_Q)', min: 450, max: 1200, step: 25, value: state.tHot, unit: ' K', onChange: (v) => { state.tHot = v; } });
+    addSlider(controlsEl, { label: 'Fonte Fria (T_F)', min: 250, max: 420, step: 10, value: state.tCold, unit: ' K', onChange: (v) => { state.tCold = v; } });
+    addSlider(controlsEl, { label: 'Taxa de Compressão (r)', min: 4, max: 18, step: 1, value: state.compRatio, format: (v) => `${v}:1`, onChange: (v) => { state.compRatio = v; } });
     addFormulaBox(controlsEl, [
-      'η_Carnot = 1 − (T_F / T_Q)  < 100%',
-      'Motor: τ = Q_Q − Q_F   |   η = τ / Q_Q',
-      'Refrigerador: COP = Q_F / τ ≤ T_F/(T_Q−T_F)'
+      { tex: '\\eta_{\\text{Carnot}} = 1 - \\frac{T_F}{T_Q} \\quad|\\quad W = \\oint P\\,dV' },
+      { tex: '\\eta_{\\text{Otto}} = 1 - \\frac{1}{r^{\\gamma - 1}}' },
     ]);
 
-    // Build exact 4-branch Carnot P×V vertices (gamma = 5/3 -> T*V^(2/3) = const)
-    function computeCarnotBranches() {
-      const Va = 3.0;
-      const Vb = 6.2;
-      const ratioAd = Math.pow(state.TQ / state.TF, 1.5);
-      const Vc = Vb * ratioAd;
-      const Vd = Va * ratioAd;
-      const nR = 0.082; // normalized P = nR*T/V
-
-      const branch = (v1, v2, fnP, steps = 28) => {
-        const pts = [];
-        for (let i = 0; i <= steps; i++) {
-          const f = i / steps;
-          const v = v1 * Math.pow(v2 / v1, f);
-          pts.push({ V: v, P: fnP(v) });
+    function getCyclePoints(engine, type) {
+      const pts = [];
+      const steps = 20;
+      if (type === 'TS') {
+        if (engine === 'carnot') {
+          // Rectangle in T-S!
+          for (let i = 0; i < steps; i++) pts.push({ x: 2 + (i / steps) * 6, y: state.tHot });
+          for (let i = 0; i < steps; i++) pts.push({ x: 8, y: state.tHot - (i / steps) * (state.tHot - state.tCold) });
+          for (let i = 0; i < steps; i++) pts.push({ x: 8 - (i / steps) * 6, y: state.tCold });
+          for (let i = 0; i < steps; i++) pts.push({ x: 2, y: state.tCold + (i / steps) * (state.tHot - state.tCold) });
+        } else {
+          // Generalized dome/loop in T-S for Otto/Diesel/Rankine/Newcomen
+          for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 2 + u * 2.5, y: state.tCold + u * (state.tHot - state.tCold) }); }
+          for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 4.5 + u * 3.5, y: state.tHot - (engine === 'rankine' ? 0 : u * 45) }); }
+          for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 8, y: state.tHot - (engine === 'rankine' ? 0 : 45) - u * (state.tHot - state.tCold - (engine === 'rankine' ? 0 : 45)) }); }
+          for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 8 - u * 6, y: state.tCold }); }
         }
         return pts;
-      };
-
-      const Pa = (nR * state.TQ) / Va;
-      const Pb = (nR * state.TQ) / Vb;
-      const Pc = (nR * state.TF) / Vc;
-      const Pd = (nR * state.TF) / Vd;
-
-      const ab = branch(Va, Vb, (v) => (nR * state.TQ) / v);
-      const bc = branch(Vb, Vc, (v) => Pb * Math.pow(Vb / v, 5 / 3));
-      const cd = branch(Vc, Vd, (v) => (nR * state.TF) / v);
-      const da = branch(Vd, Va, (v) => Pd * Math.pow(Vd / v, 5 / 3));
-
-      return {
-        branches: [ab, bc, cd, da],
-        verts: [
-          { lbl: 'A', V: Va, P: Pa },
-          { lbl: 'B', V: Vb, P: Pb },
-          { lbl: 'C', V: Vc, P: Pc },
-          { lbl: 'D', V: Vd, P: Pd },
-        ],
-        minV: Va * 0.82,
-        maxV: Vc * 1.12,
-        maxP: Pa * 1.12,
-      };
-    }
-
-    const onDown = (e) => {
-      const rect = canvas.getBoundingClientRect();
-      const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
-      const my = (e.clientY - rect.top) * (canvas.height / rect.height);
-
-      if (mx >= hotBox.x && mx <= hotBox.x + hotBox.w && my >= hotBox.y && my <= hotBox.y + hotBox.h) {
-        state.dragging = 'TQ';
-        updateReservoirDrag(mx);
-      } else if (mx >= coldBox.x && mx <= coldBox.x + coldBox.w && my >= coldBox.y && my <= coldBox.y + coldBox.h) {
-        state.dragging = 'TF';
-        updateReservoirDrag(mx);
-      } else if (mx >= pvBox.x && mx <= pvBox.x + pvBox.w && my >= pvBox.y && my <= pvBox.y + pvBox.h) {
-        // Click inside P×V jumps to next Carnot stage for classroom walkthrough!
-        state.cycleU = (Math.floor(state.cycleU) + 1) % 4;
       }
-    };
-
-    const updateReservoirDrag = (mx) => {
-      const frac = Math.max(0, Math.min(1, (mx - hotBox.x) / hotBox.w));
-      if (state.dragging === 'TQ') {
-        state.TQ = Math.max(state.TF + 50, Math.round((400 + frac * 800) / 10) * 10);
-        tqSlider.setDisplayValue(state.TQ);
-      } else if (state.dragging === 'TF') {
-        state.TF = Math.min(state.TQ - 50, Math.round((150 + frac * 400) / 10) * 10);
-        tfSlider.setDisplayValue(state.TF);
-      }
-    };
-
-    const onMove = (e) => {
-      if (!state.dragging) return;
-      const rect = canvas.getBoundingClientRect();
-      updateReservoirDrag((e.clientX - rect.left) * (canvas.width / rect.width));
-    };
-    const onUp = () => { state.dragging = null; };
-
-    canvas.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-
-    function update(dt) {
-      const etaCarnot = 1 - state.TF / state.TQ;
-      const etaReal = etaCarnot * (state.carnotFrac / 100);
-
-      if (state.playing) {
-        const speed = 0.55 + etaReal * 0.75;
-        state.cycleU = (state.cycleU + dt * speed) % 4;
-        state.wheelAngle += dt * (state.mode === 'engine' ? 2.5 + etaReal * 5.5 : -3.5);
-        state.flowPhase = (state.flowPhase + dt * (0.7 + etaReal * 0.6)) % 1;
-      }
-
-      const stageIdx = Math.floor(state.cycleU) % 4;
-      if (state.mode === 'engine') {
-        const QQ = state.qInput;
-        const W = QQ * etaReal;
-        const QF = QQ - W;
-        setTelemetry(telemetryEl, [
-          ['T_Q / T_F', `${state.TQ}K / ${state.TF}K`],
-          ['η Carnot / Real', `${(etaCarnot * 100).toFixed(1)}% / ${(etaReal * 100).toFixed(1)}%`],
-          ['Q_Q / Q_F', `${QQ.toFixed(0)}J / ${QF.toFixed(0)}J`],
-          ['Trabalho τ', `${W.toFixed(0)} J`],
-          ['Etapa', STAGE_NAMES_ENGINE[stageIdx].split(':')[0]],
-        ]);
+      // P-V cycles (V in [1, 10], P in [1, 12])
+      if (engine === 'otto') {
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 9 - u * 6.5; pts.push({ x: V, y: 1.2 * Math.pow(9 / V, 1.35) }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 2.5, y: 6.9 + u * 4.5 }); } // Spark isochoric!
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 2.5 + u * 6.5; pts.push({ x: V, y: 11.4 * Math.pow(2.5 / V, 1.35) }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 9, y: 2.0 - u * 0.8 }); }
+      } else if (engine === 'diesel') {
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 9 - u * 7.0; pts.push({ x: V, y: 1.1 * Math.pow(9 / V, 1.4) }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 2.0 + u * 2.4, y: 9.1 }); } // Isobaric fuel injection!
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 4.4 + u * 4.6; pts.push({ x: V, y: 9.1 * Math.pow(4.4 / V, 1.4) }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 9, y: 3.3 - u * 2.2 }); }
+      } else if (engine === 'rankine') {
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 1.6, y: 1.2 + u * 8.5 }); } // Pump
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 1.6 + u * 4.2, y: 9.7 }); } // Boiler isobaric
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 5.8 + u * 3.2; pts.push({ x: V, y: 9.7 * Math.pow(5.8 / V, 2.2) }); } // Turbine
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 9 - u * 7.4, y: 1.2 }); } // Condenser
+      } else if (engine === 'newcomen') {
+        // Atmospheric rectangular steam-vacuum cycle!
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 2 + u * 6.5, y: 4.2 }); } // Steam fill (1 atm)
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 8.5, y: 4.2 - u * 2.8 }); } // Cold water spray -> vacuum!
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 8.5 - u * 6.5, y: 1.4 }); } // Atmospheric push down
+        for (let i = 0; i < steps; i++) { const u = i / steps; pts.push({ x: 2, y: 1.4 + u * 2.8 }); }
       } else {
-        const copMax = state.TF / (state.TQ - state.TF);
-        const copReal = copMax * (state.carnotFrac / 100);
-        const W = 250; // electrical compressor input
-        const QF = W * copReal;
-        const QQ = QF + W;
-        setTelemetry(telemetryEl, [
-          ['T_F / T_Q', `${state.TF}K / ${state.TQ}K`],
-          ['COP Máx / Real', `${copMax.toFixed(2)} / ${copReal.toFixed(2)}`],
-          ['Q_F retirado', `${QF.toFixed(0)} J`],
-          ['Trabalho τ', `${W} J`],
-          ['Q_Q rejeitado', `${QQ.toFixed(0)} J`],
-        ]);
+        // Carnot
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 2.2 + u * 3.3; pts.push({ x: V, y: 21 / V }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 5.5 + u * 3.5; pts.push({ x: V, y: 3.8 * Math.pow(5.5 / V, 1.4) }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 9.0 - u * 4.5; pts.push({ x: V, y: 17 / V }); }
+        for (let i = 0; i < steps; i++) { const u = i / steps; const V = 4.5 - u * 2.3; pts.push({ x: V, y: 3.77 * Math.pow(4.5 / V, 1.4) }); }
       }
+      return pts;
     }
 
-    function drawSankeyMachine() {
-      const isEng = state.mode === 'engine';
-      const etaReal = (1 - state.TF / state.TQ) * (state.carnotFrac / 100);
+    return {
+      update(dt) {
+        if (state.playing) state.phase = (state.phase + dt * 0.85) % 4;
+      },
+      draw() {
+        ctx.clearRect(0, 0, W, H);
+        drawGrid(ctx, W, H, 38);
 
-      // Hot Reservoir Box (draggable!)
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(hotBox.x, hotBox.y, hotBox.w, hotBox.h, 10); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fecaca';
-      ctx.font = 'bold 13px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`🔥 Fonte Quente: T_Q = ${state.TQ} K`, hotBox.x + hotBox.w / 2, hotBox.y + 28);
-      ctx.fillStyle = '#fca5a5';
-      ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillText('← Arraste p/ variar T_Q →', hotBox.x + hotBox.w / 2, hotBox.y + 49);
+        // Left side: Realistic Mechanical Machine Animation
+        const mx = 175, my = 250;
+        const stroke = Math.floor(state.phase); // 0, 1, 2, 3
+        const frac = state.phase - stroke;
 
-      // Cold Reservoir Box (draggable!)
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(coldBox.x, coldBox.y, coldBox.w, coldBox.h, 10); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#bae6fd';
-      ctx.font = 'bold 13px Inter, sans-serif';
-      ctx.fillText(`❄️ Fonte Fria: T_F = ${state.TF} K`, coldBox.x + coldBox.w / 2, coldBox.y + 28);
-      ctx.fillStyle = '#7dd3fc';
-      ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillText('← Arraste p/ variar T_F →', coldBox.x + coldBox.w / 2, coldBox.y + 49);
-
-      // Proportional Sankey Arrows connecting Hot -> Wheel -> Cold + Work side arrow
-      const cx = hotBox.x + hotBox.w / 2 - 22;
-      const cy = 246;
-      const copReal = (state.TF / (state.TQ - state.TF)) * (state.carnotFrac / 100);
-      const qHotW = 11;
-      const wWidth = isEng ? Math.max(3, 11 * etaReal) : Math.max(3, 11 * (1 / (1 + copReal)));
-      const qColdW = isEng ? Math.max(3, 11 * (1 - etaReal)) : Math.max(3, 11 * (copReal / (1 + copReal)));
-
-      const drawFlowDots = (x1, y1, x2, y2, col, count = 3) => {
-        ctx.fillStyle = col;
-        for (let i = 0; i < count; i++) {
-          const f = (state.flowPhase + i / count) % 1;
-          const px = x1 + (x2 - x1) * f;
-          const py = y1 + (y2 - y1) * f;
-          ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+        if (state.engine === 'rankine') {
+          // Steam Power Plant (Boiler -> Turbine -> Condenser -> Pump)
+          const nodes = [
+            { x: 95, y: 145, lbl: 'Caldeira 🔥', col: '#ef4444' },
+            { x: 255, y: 145, lbl: 'Turbina ⚡', col: '#f59e0b' },
+            { x: 255, y: 340, lbl: 'Condensador ❄️', col: '#38bdf8' },
+            { x: 95, y: 340, lbl: 'Bomba ⚙️', col: '#34d399' },
+          ];
+          ctx.strokeStyle = '#64748b'; ctx.lineWidth = 5;
+          ctx.strokeRect(95, 145, 160, 195);
+          nodes.forEach((n, idx) => {
+            ctx.fillStyle = stroke === idx ? n.col : 'rgba(15, 23, 42, 0.9)';
+            ctx.strokeStyle = n.col; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.roundRect(n.x - 52, n.y - 26, 104, 52, 10); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(n.lbl, n.x, n.y + 4);
+          });
+          // Spinning turbine rotor
+          ctx.save(); ctx.translate(255, 198); ctx.rotate(state.phase * 5);
+          ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3;
+          for (let k = 0; k < 4; k++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.stroke(); }
+          ctx.restore();
+        } else if (state.engine === 'newcomen') {
+          // Historic Newcomen Atmospheric Engine with rocking beam!
+          const pistY = 235 + Math.sin(state.phase * Math.PI * 0.5) * 48;
+          const beamAng = (pistY - 235) * 0.005;
+          // Rocking beam
+          ctx.save(); ctx.translate(185, 118); ctx.rotate(-beamAng);
+          ctx.strokeStyle = '#a16207'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(-95, 0); ctx.lineTo(95, 0); ctx.stroke();
+          ctx.restore();
+          // Vertical Steam Cylinder
+          ctx.fillStyle = stroke === 1 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(249, 115, 22, 0.25)';
+          ctx.fillRect(62, pistY, 64, 345 - pistY);
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 3.5;
+          ctx.strokeRect(62, 175, 64, 170);
+          ctx.fillStyle = '#cbd5e1'; ctx.fillRect(64, pistY - 12, 60, 12);
+          ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 11px Inter, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(stroke === 1 ? '💧 Jato frio → Vácuo!' : '♨️ Vapor / Pressão Atm', 165, 390);
+        } else {
+          // Piston-Cylinder Engine (Carnot, Otto, Diesel)
+          const pistOff = stroke === 0 ? (1 - frac) * 95 : stroke === 1 ? 0 : stroke === 2 ? frac * 95 : 95;
+          const topY = 125, cylH = 190, py = topY + 26 + pistOff;
+          // Combustion chamber color (flash on ignition!)
+          const isIgnite = (state.engine === 'otto' || state.engine === 'diesel') && stroke === 1;
+          ctx.fillStyle = isIgnite ? 'rgba(249, 115, 22, 0.72)' : stroke === 2 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(56, 189, 248, 0.22)';
+          ctx.fillRect(mx - 58, topY, 116, py - topY);
+          // Cylinder walls
+          ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 4;
+          ctx.strokeRect(mx - 58, topY, 116, cylH);
+          // Spark plug / fuel injector at top
+          ctx.fillStyle = isIgnite ? '#fef08a' : '#64748b';
+          ctx.fillRect(mx - 6, topY - 18, 12, 22);
+          if (isIgnite) {
+            ctx.fillStyle = '#fef08a'; ctx.font = '20px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(state.engine === 'otto' ? '⚡' : '💨🔥', mx, topY + 22);
+          }
+          // Piston + connecting rod + rotating crankshaft
+          ctx.fillStyle = '#cbd5e1'; ctx.fillRect(mx - 55, py, 110, 22);
+          const crankX = mx + Math.sin(state.phase * Math.PI * 0.5) * 32;
+          const crankY = 390 - Math.cos(state.phase * Math.PI * 0.5) * 32;
+          ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.moveTo(mx, py + 22); ctx.lineTo(crankX, crankY); ctx.stroke();
+          ctx.strokeStyle = '#475569'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(mx, 390, 34, 0, Math.PI * 2); ctx.stroke();
         }
-      };
 
-      if (isEng) {
-        drawArrow(ctx, cx, hotBox.y + hotBox.h + 6, cx, cy - 52, '#ef4444', qHotW);
-        drawArrow(ctx, cx, cy + 52, cx, coldBox.y - 6, '#38bdf8', qColdW);
-        drawArrow(ctx, cx + 52, cy, cx + 132, cy, '#34d399', wWidth);
-        drawFlowDots(cx, hotBox.y + hotBox.h + 10, cx, cy - 54, '#fef2f2', 3);
-        drawFlowDots(cx, cy + 54, cx, coldBox.y - 10, '#e0f2fe', 3);
-        drawFlowDots(cx + 54, cy, cx + 128, cy, '#d1fae5', 3);
-      } else {
-        drawArrow(ctx, cx, cy - 52, cx, hotBox.y + hotBox.h + 6, '#ef4444', qHotW);
-        drawArrow(ctx, cx, coldBox.y - 6, cx, cy + 52, '#38bdf8', qColdW);
-        drawArrow(ctx, cx + 132, cy, cx + 52, cy, '#fbbf24', wWidth);
-        drawFlowDots(cx, cy - 54, cx, hotBox.y + hotBox.h + 10, '#fef2f2', 3);
-        drawFlowDots(cx, coldBox.y - 10, cx, cy + 54, '#e0f2fe', 3);
-        drawFlowDots(cx + 128, cy, cx + 54, cy, '#fef3c7', 3);
-      }
-
-      // Labels on arrows
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#fca5a5'; ctx.fillText('Q_Q', cx + 14, 154);
-      ctx.fillStyle = '#7dd3fc'; ctx.fillText('Q_F', cx + 14, 344);
-      ctx.fillStyle = isEng ? '#34d399' : '#fbbf24';
-      ctx.fillText(isEng ? 'τ (útil)' : 'τ (motor)', cx + 68, cy - 14);
-
-      // Spinning Flywheel / Engine Core
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.fillStyle = '#121930';
-      ctx.strokeStyle = isEng ? '#34d399' : '#38bdf8';
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-      ctx.rotate(state.wheelAngle);
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-      ctx.lineWidth = 3;
-      for (let k = 0; k < 4; k++) {
-        const a = (k * Math.PI) / 2;
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 38, Math.sin(a) * 38); ctx.stroke();
-      }
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-
-    function drawCarnotPV() {
-      const pb = pvBox;
-      const isEng = state.mode === 'engine';
-      const carnot = computeCarnotBranches();
-
-      ctx.fillStyle = 'rgba(18, 25, 48, 0.92)';
-      ctx.strokeStyle = '#26335c';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(pb.x, pb.y, pb.w, pb.h, 10); ctx.fill(); ctx.stroke();
-
-      ctx.fillStyle = '#e8eefc';
-      ctx.font = '600 13px Inter, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(isEng ? 'Ciclo de Carnot P × V (Clique p/ avançar etapa)' : 'Ciclo Invertido (Refrigerador de Carnot)', pb.x + 14, pb.y + 24);
-
-      const axX = pb.x + 44, axY = pb.y + pb.h - 46;
-      const plotW = pb.w - 64, plotH = pb.h - 96;
-      const logMin = Math.log10(carnot.minV);
-      const logSpan = Math.max(0.1, Math.log10(carnot.maxV) - logMin);
-      const mapX = (v) => state.logVolume
-        ? axX + ((Math.log10(Math.max(carnot.minV, v)) - logMin) / logSpan) * plotW
-        : axX + (v / carnot.maxV) * plotW;
-      const mapY = (p) => axY - (p / carnot.maxP) * plotH;
-
-      // Axes
-      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(axX, pb.y + 42); ctx.lineTo(axX, axY); ctx.lineTo(axX + plotW, axY); ctx.stroke();
-
-      // Shaded Enclosed Area = Net Cycle Work τ!
-      ctx.fillStyle = isEng ? 'rgba(52, 211, 153, 0.16)' : 'rgba(251, 191, 36, 0.15)';
-      ctx.beginPath();
-      carnot.branches.forEach((pts, bIdx) => {
-        pts.forEach((pt, i) => {
-          const x = mapX(pt.V), y = mapY(pt.P);
-          if (bIdx === 0 && i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+        // Right side: Graduated P×V or T×S Cycle Diagram!
+        const pts = getCyclePoints(state.engine, state.chartType);
+        const isPV = state.chartType === 'PV';
+        const { px, py } = drawGraduatedAxes(ctx, {
+          x: 345, y: 42, w: W - 372, h: H - 84,
+          xLabel: isPV ? 'Volume V (L)' : 'Entropia S (kJ/K)',
+          yLabel: isPV ? 'Pressão P (atm) — Área = Trabalho W' : 'Temperatura T (K)',
+          xMin: 0, xMax: 10, yMin: isPV ? 0 : 200, yMax: isPV ? 13 : Math.max(1300, state.tHot + 120),
+          xTicks: 5, yTicks: 5,
         });
-      });
-      ctx.closePath();
-      ctx.fill();
 
-      // Axis labels (P, V) and work area label centered on mapped 4 vertices
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '11px JetBrains Mono, monospace';
-      ctx.textAlign = 'left'; ctx.fillText('P (atm)', axX + 6, pb.y + 52);
-      ctx.textAlign = 'right'; ctx.fillText(state.logVolume ? 'log V (L)' : 'V (L)', axX + plotW, axY + 18);
-      const avgX = carnot.verts.reduce((acc, v) => acc + mapX(v.V), 0) / 4;
-      const avgY = carnot.verts.reduce((acc, v) => acc + mapY(v.P), 0) / 4;
-      ctx.fillStyle = isEng ? '#34d399' : '#fbbf24';
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('τ = área', avgX, avgY);
-
-      // Draw all 4 Carnot Branches with distinct colors!
-      const bColors = ['#ef4444', '#fbbf24', '#38bdf8', '#a855f7'];
-      const activeStage = Math.floor(state.cycleU) % 4;
-      const activeBranchIdx = isEng ? activeStage : [3, 2, 1, 0][activeStage];
-
-      carnot.branches.forEach((pts, idx) => {
-        ctx.strokeStyle = bColors[idx];
-        ctx.lineWidth = idx === activeBranchIdx ? 4.2 : 2.2;
+        // Fill enclosed Work area
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.20)';
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.6;
         ctx.beginPath();
-        pts.forEach((pt, i) => (i === 0 ? ctx.moveTo(mapX(pt.V), mapY(pt.P)) : ctx.lineTo(mapX(pt.V), mapY(pt.P))));
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(px(p.x), py(p.y)) : ctx.lineTo(px(p.x), py(p.y))));
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
-      });
 
-      // Vertices A, B, C, D
-      for (const v of carnot.verts) {
-        const vx = mapX(v.V), vy = mapY(v.P);
-        ctx.fillStyle = '#e8eefc';
-        ctx.beginPath(); ctx.arc(vx, vy, 4.5, 0, Math.PI * 2); ctx.fill();
-        ctx.font = 'bold 11px JetBrains Mono, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(v.lbl, vx + (v.lbl === 'A' || v.lbl === 'D' ? -12 : 12), vy - 6);
-      }
+        // Moving state dot along cycle
+        const idx = Math.floor((state.phase / 4) * pts.length) % pts.length;
+        const cur = pts[idx];
+        ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px(cur.x), py(cur.y), 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-      // Moving Glowing Point tracing the cycle!
-      const subFrac = state.cycleU - Math.floor(state.cycleU);
-      const ptsActive = carnot.branches[activeBranchIdx];
-      const idxFloat = (isEng ? subFrac : 1 - subFrac) * (ptsActive.length - 1);
-      const ptNow = ptsActive[Math.round(idxFloat)];
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = bColors[activeBranchIdx];
-      ctx.shadowBlur = 12;
-      ctx.beginPath(); ctx.arc(mapX(ptNow.V), mapY(ptNow.P), 6.5, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
+        const etaCarnot = Math.max(0, 1 - state.tCold / state.tHot);
+        const etaReal = state.engine === 'carnot' ? etaCarnot
+          : state.engine === 'otto' ? 1 - Math.pow(1 / state.compRatio, 0.4)
+          : state.engine === 'diesel' ? Math.min(0.62, etaCarnot * 0.72)
+          : state.engine === 'rankine' ? etaCarnot * 0.65
+          : 0.02; // Historic Newcomen ~2%!
 
-      // Active stage subtitle inside bottom of PV box
-      const stageTxt = isEng ? STAGE_NAMES_ENGINE[activeStage] : STAGE_NAMES_FRIDGE[activeStage];
-      ctx.fillStyle = bColors[activeBranchIdx];
-      ctx.font = 'bold 11px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(stageTxt, pb.x + pb.w / 2, pb.y + pb.h - 14);
-    }
-
-    function draw() {
-      const w = canvas.width, h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      drawGrid(ctx, w, h, 40);
-      drawSankeyMachine();
-      drawCarnotPV();
-    }
-
-    function destroy() {
-      canvas.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    }
-
-    return { update, draw, destroy };
+        setTelemetry(telemetryEl, [
+          ['Máquina / Ciclo', state.engine.toUpperCase()],
+          ['Rendimento η', `${(etaReal * 100).toFixed(1)}%`],
+          ['Limite de Carnot', `${(etaCarnot * 100).toFixed(1)}%`],
+          ['Etapa do Ciclo', `${stroke + 1} / 4`],
+        ]);
+      },
+      destroy() {},
+    };
   },
 };
